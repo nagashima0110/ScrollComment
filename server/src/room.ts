@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./index";
 
 /** 投稿1件の文字数上限（コードポイント単位） */
-export const MAX_TEXT_LENGTH = 60;
+export const MAX_TEXT_LENGTH = 180;
 /** イベント名の文字数上限 */
 export const MAX_NAME_LENGTH = 40;
 /** 同じ端末から連続投稿できる最短間隔 */
@@ -16,6 +16,10 @@ const EVENT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 /** 投稿で選べる色。投稿ページとオーバーレイも同じキーを使う */
 export const COLORS = ["white", "red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink"] as const;
 export type CommentColor = (typeof COLORS)[number];
+
+/** 表示位置：流れる（ニコニコの naka）／上に固定（ue）／下に固定（shita） */
+export const POSITIONS = ["scroll", "top", "bottom"] as const;
+export type CommentPosition = (typeof POSITIONS)[number];
 
 export interface EventMeta {
   name: string;
@@ -59,7 +63,13 @@ export class EventRoom extends DurableObject<Env> {
     return this.meta;
   }
 
-  async post(input: { text: string; color: CommentColor; clientId: string; ip: string }): Promise<PostResult> {
+  async post(input: {
+    text: string;
+    color: CommentColor;
+    position: CommentPosition;
+    clientId: string;
+    ip: string;
+  }): Promise<PostResult> {
     if (!this.meta) return { ok: false, status: 404, error: "イベントが見つかりません" };
 
     const now = Date.now();
@@ -92,6 +102,7 @@ export class EventRoom extends DurableObject<Env> {
       id: `${now.toString(36)}-${(this.seq++).toString(36)}`,
       text: input.text,
       color: input.color,
+      position: input.position,
       at: now,
     });
     for (const ws of this.ctx.getWebSockets()) {

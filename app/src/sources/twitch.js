@@ -9,7 +9,7 @@ const RECONNECT_DELAYS = [1000, 3000, 5000, 10000, 30000];
 const JOIN_TIMEOUT_MS = 8000;
 /** Twitch はおよそ5分ごとに PING を送ってくる。これより長く何も来なければつなぎ直す */
 const IDLE_TIMEOUT_MS = 6 * 60 * 1000;
-const MAX_TEXT_LENGTH = 60;
+const MAX_TEXT_LENGTH = 180;
 const MAX_NAME_LENGTH = 20;
 
 const TAG_ESCAPES = { ":": ";", s: " ", "\\": "\\", r: "\r", n: "\n" };

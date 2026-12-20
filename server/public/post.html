@@ -16,14 +16,19 @@
     <form id="form" hidden>
       <label for="text" class="label">コメント</label>
       <div class="input-wrap">
-        <input id="text" name="text" type="text" maxlength="60" autocomplete="off" enterkeyhint="send"
-               placeholder="スクリーンに流れます" required>
-        <span id="count" class="count">0/60</span>
+        <textarea id="text" name="text" rows="3" autocomplete="off" enterkeyhint="send"
+                  placeholder="スクリーンに表示されます（180文字まで）" required></textarea>
+        <span id="count" class="count">0/180</span>
       </div>
 
       <fieldset class="colors">
         <legend class="label">文字の色</legend>
         <div id="colors"></div>
+      </fieldset>
+
+      <fieldset class="positions">
+        <legend class="label">表示のしかた</legend>
+        <div id="positions" class="segmented"></div>
       </fieldset>
 
       <button id="submit" type="submit">投稿する</button>

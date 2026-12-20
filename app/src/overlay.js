@@ -41,11 +41,16 @@
     opacity: 1,
     twitchShowName: true,
     obsShowQr: false,
+    allowFixed: true,
+    fixedSec: 3,
   };
-  /** 行ごとに、最後に流したコメント { start, width, duration } */
+  /** 流れるコメントの行ごとに、最後に流したコメント { start, width, duration } */
   let lanes = [];
-  /** 流す順番を待っているコメント { el, width, queuedAt } */
-  const queue = [];
+  /** 上・下に固定するコメントの行ごとに、表示が終わる時刻 */
+  let fixedLanes = { top: [], bottom: [] };
+  /** 表示の順番を待っているコメント { el, width, queuedAt }（表示位置ごと） */
+  const queues = { scroll: [], top: [], bottom: [] };
+  const allQueued = () => [...queues.scroll, ...queues.top, ...queues.bottom];
   const seen = new Set();
 
   // ---------- OBS 用：Server-Sent Events で受け取る ----------
@@ -92,6 +97,10 @@
     const next = new Array(count).fill(null);
     for (let i = 0; i < Math.min(count, lanes.length); i++) next[i] = lanes[i];
     lanes = next;
+    for (const pos of ["top", "bottom"]) {
+      const old = fixedLanes[pos];
+      fixedLanes[pos] = Array.from({ length: count }, (_, i) => old[i] || 0);
+    }
   }
 
   function qrVisible() {
@@ -108,7 +117,7 @@
     qr.querySelector(".qr-title").style.fontSize = `${labelSize}px`;
     qr.querySelector(".qr-id").style.fontSize = `${Math.round(labelSize * 0.9)}px`;
     // 待っているコメントは新しい文字の大きさで測り直す
-    for (const item of queue) {
+    for (const item of allQueued()) {
       styleComment(item.el);
       item.width = item.el.offsetWidth;
     }
@@ -157,7 +166,7 @@
     return el;
   }
 
-  // ---------- 行の割り当て ----------
+  // ---------- 流れるコメント ----------
 
   /**
    * その行に今から流しても、前のコメントと重ならないか。
@@ -195,7 +204,7 @@
     return best;
   }
 
-  function launch(item, lane, now, duration) {
+  function launchScroll(item, lane, now, duration) {
     const W = window.innerWidth;
     const { el, width } = item;
     el.style.top = `${TOP_MARGIN + lane * lineHeight()}px`;
@@ -208,17 +217,62 @@
     lanes[lane] = { start: now, width, duration };
   }
 
+  // ---------- 上・下に固定するコメント ----------
+
+  /** 空いている固定行を探す。上は上から、下は下から順に使う */
+  function pickFixedLane(pos, now, force) {
+    const list = fixedLanes[pos];
+    for (let i = 0; i < list.length; i++) {
+      if (list[i] <= now) return i;
+    }
+    if (!force) return -1;
+    let best = 0;
+    for (let i = 1; i < list.length; i++) if (list[i] < list[best]) best = i;
+    return best;
+  }
+
+  /** 画面の中央にその場で止めて表示する。画面に収まらない長さのときは縮めて収める */
+  function launchFixed(item, pos, lane, now) {
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    const { el, width } = item;
+    const duration = settings.fixedSec * 1000;
+    const maxWidth = W - TOP_MARGIN * 4;
+    const scale = width > maxWidth ? maxWidth / width : 1;
+    const x = (W - width) / 2;
+    const y = pos === "top" ? TOP_MARGIN + lane * lineHeight() : H - TOP_MARGIN - (lane + 1) * lineHeight();
+    el.style.top = `${y}px`;
+    el.style.transformOrigin = "center top";
+    const transform = `translateX(${x}px) scale(${scale})`;
+    el.style.transform = transform;
+    const anim = el.animate([{ transform }, { transform }], { duration, fill: "forwards" });
+    anim.onfinish = () => el.remove();
+    anim.oncancel = () => el.remove();
+    fixedLanes[pos][lane] = now + duration;
+  }
+
+  // ---------- 順番待ち ----------
+
   function pump() {
-    if (queue.length === 0) return;
     const now = performance.now();
     const duration = settings.durationSec * 1000;
-    while (queue.length > 0) {
-      const item = queue[0];
-      const force = now - item.queuedAt > MAX_WAIT_MS;
-      const lane = pickLane(now, item.width, duration, force);
+    const q = queues.scroll;
+    while (q.length > 0) {
+      const item = q[0];
+      const lane = pickLane(now, item.width, duration, now - item.queuedAt > MAX_WAIT_MS);
       if (lane < 0) break; // 空きが出るまで待つ（順番は守る）
-      queue.shift();
-      launch(item, lane, now, duration);
+      q.shift();
+      launchScroll(item, lane, now, duration);
+    }
+    for (const pos of ["top", "bottom"]) {
+      const fq = queues[pos];
+      while (fq.length > 0) {
+        const item = fq[0];
+        const lane = pickFixedLane(pos, now, now - item.queuedAt > MAX_WAIT_MS);
+        if (lane < 0) break;
+        fq.shift();
+        launchFixed(item, pos, lane, now);
+      }
     }
   }
 
@@ -226,17 +280,21 @@
     if (seen.has(c.id)) return;
     seen.add(c.id);
     if (seen.size > 3000) seen.clear();
+    // 固定表示を許可していないときや Twitch のコメントは、すべて流す
+    const pos = settings.allowFixed && (c.position === "top" || c.position === "bottom") ? c.position : "scroll";
     const el = buildComment(c);
-    queue.push({ el, width: el.offsetWidth, queuedAt: performance.now() });
-    while (queue.length > MAX_QUEUE) queue.shift().el.remove();
+    const q = queues[pos];
+    q.push({ el, width: el.offsetWidth, queuedAt: performance.now() });
+    while (q.length > MAX_QUEUE) q.shift().el.remove();
     pump();
   }
 
   function clearAll() {
-    queue.length = 0;
+    for (const q of Object.values(queues)) q.length = 0;
     for (const anim of document.getAnimations()) anim.cancel();
     stage.textContent = "";
     lanes = new Array(lanes.length).fill(null);
+    fixedLanes = { top: fixedLanes.top.map(() => 0), bottom: fixedLanes.bottom.map(() => 0) };
   }
 
   setInterval(pump, 50);

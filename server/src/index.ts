@@ -1,4 +1,12 @@
-import { COLORS, MAX_NAME_LENGTH, MAX_TEXT_LENGTH, type CommentColor, type EventRoom } from "./room";
+import {
+  COLORS,
+  MAX_NAME_LENGTH,
+  MAX_TEXT_LENGTH,
+  POSITIONS,
+  type CommentColor,
+  type CommentPosition,
+  type EventRoom,
+} from "./room";
 
 export { EventRoom } from "./room";
 
@@ -91,9 +99,12 @@ export default {
       const text = cleanText(body?.text, MAX_TEXT_LENGTH);
       if (!text) return json({ error: "コメントを入力してください" }, 400);
       const color: CommentColor = COLORS.includes(body?.color as CommentColor) ? (body!.color as CommentColor) : "white";
+      const position: CommentPosition = POSITIONS.includes(body?.position as CommentPosition)
+        ? (body!.position as CommentPosition)
+        : "scroll";
       const clientId = typeof body?.clientId === "string" ? body.clientId.slice(0, 64) : "";
       const ip = request.headers.get("CF-Connecting-IP") ?? "local";
-      const result = await room(env, id).post({ text, color, clientId: clientId || `ip:${ip}`, ip });
+      const result = await room(env, id).post({ text, color, position, clientId: clientId || `ip:${ip}`, ip });
       if (result.ok) return json({ ok: true }, 201);
       const extra: Record<string, string> = result.retryAfterMs
         ? { "Retry-After": String(Math.ceil(result.retryAfterMs / 1000)) }

@@ -24,6 +24,8 @@ const DEFAULT_SETTINGS = {
   fontSize: 48,
   durationSec: 7,
   opacity: 1,
+  allowFixed: true,
+  fixedSec: 3,
   // Twitch
   twitchEnabled: false,
   twitchChannel: "",
@@ -38,7 +40,17 @@ const DEFAULT_SETTINGS = {
 };
 
 /** 表示に関わる設定（変えるとオーバーレイと OBS にすぐ反映する） */
-const VIEW_KEYS = ["qrCorner", "qrSize", "fontSize", "durationSec", "opacity", "twitchShowName", "obsShowQr"];
+const VIEW_KEYS = [
+  "qrCorner",
+  "qrSize",
+  "fontSize",
+  "durationSec",
+  "opacity",
+  "allowFixed",
+  "fixedSec",
+  "twitchShowName",
+  "obsShowQr",
+];
 /** 変えると Twitch の接続をやり直す設定 */
 const TWITCH_KEYS = ["twitchEnabled", "twitchChannel", "twitchIgnoreUsers", "twitchIgnoreCommands"];
 
@@ -385,12 +397,15 @@ const SAMPLES = [
   ["質問です！後でもう一度説明してほしいです", "orange", "venue"],
   ["GG", "white", "twitch", "night_owl"],
   ["わかりやすい！", "purple", "venue"],
+  ["長いコメントのテストです。180文字まで投稿できます。どのコメントも同じ時間で画面を横切るので、長いコメントほど速く流れます（ニコニコ動画と同じ）。", "white", "venue"],
+  ["上に固定されるコメント", "yellow", "venue", undefined, "top"],
+  ["下に固定されるコメント", "cyan", "venue", undefined, "bottom"],
 ];
 
 function runTest() {
-  SAMPLES.forEach(([text, color, source, author], i) => {
+  SAMPLES.forEach(([text, color, source, author, position], i) => {
     setTimeout(() => {
-      dispatch({ id: `test-${Date.now()}-${i}`, text, color, source, author, test: true });
+      dispatch({ id: `test-${Date.now()}-${i}`, text, color, source, author, position, test: true });
     }, i * 180);
   });
 }

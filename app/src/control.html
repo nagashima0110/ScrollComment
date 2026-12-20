@@ -93,6 +93,16 @@
         <input type="range" id="opacity" min="0.3" max="1" step="0.05">
         <output id="opacity-out"></output>
       </label>
+      <label class="check">
+        <input type="checkbox" id="allowFixed">
+        <span>上・下に固定するコメントを表示する</span>
+      </label>
+      <label class="slider">
+        <span>固定コメントの時間</span>
+        <input type="range" id="fixedSec" min="1" max="10" step="0.5">
+        <output id="fixedSec-out"></output>
+      </label>
+      <p class="muted small">受講者は投稿のときに「流れる」「上に固定」「下に固定」を選べます。固定を表示しない設定にすると、すべて流れます。</p>
     </section>
 
     <!-- 4. Twitch -->
@@ -160,6 +170,7 @@
         <button type="button" id="test" class="ghost" disabled>テスト表示</button>
       </div>
       <p id="run-msg" class="msg" role="status"></p>
+      <p id="no-display" class="msg ng" hidden>コメントを流す画面が選ばれていないため、スクリーンには何も表示されません（OBS にだけ流れます）。「2 コメントを流す画面」で画面にチェックを入れてください。</p>
       <p class="muted small" id="stats"></p>
     </section>
 

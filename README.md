@@ -35,13 +35,14 @@ Twitch のコメントは講師 PC が直接受け取るので、Cloudflare の�
 |---|---|---|
 | POST | `/api/events` | `{ name }` でイベントを作り、6桁の ID を返す |
 | GET | `/api/events/:id` | イベント名を返す |
-| POST | `/api/events/:id/comments` | `{ text, color, clientId }` でコメントを投稿 |
+| POST | `/api/events/:id/comments` | `{ text, color, position, clientId }` でコメントを投稿（`position` は `scroll` / `top` / `bottom`） |
 | GET | `/api/events/:id/ws` | オーバーレイ用の WebSocket |
 | GET | `/e/:id` | 受講者の投稿ページ |
 
 ### 制限
 
-- 1コメント最大 60 文字（改行は空白にまとめます）
+- 1コメント最大 180 文字（改行は空白にまとめます）。どのコメントも同じ秒数で横切るので、長いコメントほど速く流れます（ニコニコ動画と同じ）
+- 表示位置は「流れる」「上に固定」「下に固定」から投稿者が選べます（講師側で固定表示を止めることもできます）
 - 同じ端末からは 2 秒に 1 回まで、同じ IP からは 10 秒に 600 回まで
 - イベントのデータは作成から 30 日で自動的に消えます
 

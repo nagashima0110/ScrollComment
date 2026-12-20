@@ -72,7 +72,13 @@ class VenueSource extends EventEmitter {
         return;
       }
       if (msg.type !== "comment" || typeof msg.text !== "string") return;
-      this.emit("comment", { id: `v-${msg.id}`, text: msg.text, color: msg.color || "white", source: "venue" });
+      this.emit("comment", {
+        id: `v-${msg.id}`,
+        text: msg.text,
+        color: msg.color || "white",
+        position: msg.position || "scroll",
+        source: "venue",
+      });
     };
     ws.onclose = () => {
       if (this.ws !== ws) return;

@@ -93,6 +93,14 @@
         if (cb.checked) ids.add(d.id);
         else ids.delete(d.id);
         settings = await sc.setSettings({ displayIds: [...ids] });
+        // 表示中なら、選び直した画面で表示し直す
+        if (status && status.running) {
+          try {
+            await sc.start();
+          } catch (err) {
+            setMsg($("run-msg"), errorText(err), "ng");
+          }
+        }
       });
       const num = document.createElement("span");
       num.className = "num";
@@ -120,6 +128,7 @@
     durationSec: (v) => `${Number(v).toFixed(1)}秒`,
     opacity: (v) => `${Math.round(v * 100)}%`,
     twitchMaxPerSec: (v) => `${v}件`,
+    fixedSec: (v) => `${Number(v).toFixed(1)}秒`,
   };
 
   function renderAppearance() {
@@ -130,7 +139,14 @@
       $(key).value = settings[key];
       $(`${key}-out`).textContent = fmt(settings[key]);
     }
+    $("allowFixed").checked = settings.allowFixed;
+    $("fixedSec").disabled = !settings.allowFixed;
   }
+
+  $("allowFixed").addEventListener("change", async () => {
+    settings = await sc.setSettings({ allowFixed: $("allowFixed").checked });
+    renderAppearance();
+  });
 
   document.querySelectorAll("#corners button").forEach((b) => {
     b.addEventListener("click", async () => {
@@ -274,6 +290,7 @@
     } else {
       $("stats").textContent = "";
     }
+    $("no-display").hidden = !(running && displays === 0);
     renderTwitchStatus();
     renderObsStatus();
   }
