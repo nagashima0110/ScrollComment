@@ -2,7 +2,8 @@ name: Build app
 
 # 配布用 zip（Windows 版と Mac 版）を作る。
 # - v0.2.0 のようなタグを push したとき：zip を作り、GitHub の「Releases」に下書き（非公開）として置く
-# - Actions 画面から手動で実行したとき：zip を作り、Artifacts に保存する
+# - Actions 画面から手動で実行したとき、またはこのワークフローを変更して main に push したとき：
+#   zip を作り、Artifacts に保存する（リリースは作らない）
 #
 # リポジトリの Settings → Secrets and variables → Actions → Variables に
 # SC_SERVER_URL（例 https://scroll-comment.xxxx.workers.dev）を登録しておくと、
@@ -10,6 +11,8 @@ name: Build app
 on:
   push:
     tags: ["v*"]
+    branches: [main]
+    paths: [".github/workflows/build-app.yml"]
   workflow_dispatch:
 
 jobs:
@@ -29,10 +32,10 @@ jobs:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: app/package-lock.json
       - run: npm ci
@@ -50,7 +53,7 @@ jobs:
       - run: npm run package:${{ matrix.platform }}
         env:
           SC_SERVER_URL: ${{ vars.SC_SERVER_URL }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ScrollComment-${{ matrix.label }}
           path: app/dist/ScrollComment-*-${{ matrix.label }}.zip
@@ -63,11 +66,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: zips
           merge-multiple: true
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           draft: true
           name: ScrollComment ${{ github.ref_name }}
