@@ -36,6 +36,17 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
       - run: npm ci
+      # サーバー URL を入れてビルドするかどうかを、実行結果の注記に残す
+      - name: Check server URL
+        shell: bash
+        env:
+          SC_SERVER_URL: ${{ vars.SC_SERVER_URL }}
+        run: |
+          if [ -n "$SC_SERVER_URL" ]; then
+            echo "::notice title=Server URL (${{ matrix.label }})::$SC_SERVER_URL"
+          else
+            echo "::warning title=Server URL (${{ matrix.label }})::SC_SERVER_URL が未登録のため、サーバー URL なしでビルドします"
+          fi
       - run: npm run package:${{ matrix.platform }}
         env:
           SC_SERVER_URL: ${{ vars.SC_SERVER_URL }}

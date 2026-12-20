@@ -1,7 +1,7 @@
 {
   "name": "scroll-comment",
   "productName": "ScrollComment",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "会場のスクリーンに受講者のコメントを右から左へ流すオーバーレイアプリ",
   "main": "src/main.js",
   "private": true,
@@ -26,10 +26,24 @@
   "build": {
     "appId": "com.scrollcomment.app",
     "productName": "ScrollComment",
-    "directories": { "output": "dist", "buildResources": "build" },
-    "files": ["src/**/*", "config.json", "package.json"],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "config.json",
+      "package.json"
+    ],
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "icon": "build/icon.png"
     },
     "nsis": {
@@ -40,7 +54,14 @@
       "shortcutName": "ScrollComment"
     },
     "mac": {
-      "target": [{ "target": "dmg", "arch": ["universal"] }],
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
       "category": "public.app-category.productivity",
       "icon": "build/icon.png",
       "identity": "-",
