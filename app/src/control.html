@@ -9,7 +9,7 @@
 </head>
 <body>
   <header class="topbar">
-    <h1>ScrollComment</h1>
+    <h1>ScrollComment <span id="version" class="version"></span></h1>
     <span id="conn" class="pill off">停止中</span>
   </header>
 
@@ -29,6 +29,9 @@
         </div>
       </div>
       <p class="muted small url" id="post-url"></p>
+      <div class="row end" id="event-clear-row" hidden>
+        <button type="button" id="event-clear" class="ghost small-btn">イベントを使わない（Twitch だけ流す）</button>
+      </div>
 
       <div class="tabs" role="tablist">
         <button type="button" class="tab active" data-tab="create" role="tab">新しく作る</button>
@@ -46,6 +49,7 @@
       </form>
 
       <p id="event-msg" class="msg" role="status"></p>
+      <p id="server-missing" class="msg ng" hidden>最初に、画面下の「詳細設定」でサーバー URL を入力して保存してください。</p>
     </section>
 
     <!-- 2. 画面 -->
@@ -91,9 +95,61 @@
       </label>
     </section>
 
-    <!-- 4. 操作 -->
+    <!-- 4. Twitch -->
     <section class="card">
-      <h2><span class="step">4</span>表示</h2>
+      <h2><span class="step">4</span>Twitch のチャット<span class="optional">任意</span></h2>
+      <label class="check">
+        <input type="checkbox" id="twitchEnabled">
+        <span>Twitch のコメントも流す</span>
+      </label>
+      <div class="row">
+        <input id="twitchChannel" type="text" maxlength="60" placeholder="チャンネル名（twitch.tv/ のあとの部分）">
+        <button type="button" id="save-twitch" class="ghost">保存</button>
+      </div>
+      <p id="twitch-msg" class="msg" role="status"></p>
+      <label class="check">
+        <input type="checkbox" id="twitchShowName">
+        <span>ユーザー名を表示する</span>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="twitchIgnoreCommands">
+        <span>「!」で始まるコマンドを流さない</span>
+      </label>
+      <label class="slider">
+        <span>1秒あたりの上限</span>
+        <input type="range" id="twitchMaxPerSec" min="1" max="20" step="1">
+        <output id="twitchMaxPerSec-out"></output>
+      </label>
+      <label class="field-label" for="twitchIgnoreUsers">流さないユーザー（ボットなど、カンマ区切り）</label>
+      <div class="row">
+        <input id="twitchIgnoreUsers" type="text">
+        <button type="button" id="save-ignore" class="ghost">保存</button>
+      </div>
+      <p class="muted small">Twitch のコメントは先頭に紫のバッジが付きます。ログインは不要で、公開チャットを読むだけです。</p>
+    </section>
+
+    <!-- 5. OBS -->
+    <section class="card">
+      <h2><span class="step">5</span>OBS で配信する<span class="optional">任意</span></h2>
+      <label class="check">
+        <input type="checkbox" id="obsEnabled">
+        <span>OBS 用の画面を有効にする</span>
+      </label>
+      <div class="row obs-url">
+        <code id="obs-url"></code>
+        <button type="button" id="copy-obs" class="ghost">コピー</button>
+      </div>
+      <p id="obs-msg" class="msg" role="status"></p>
+      <label class="check">
+        <input type="checkbox" id="obsShowQr">
+        <span>OBS の画面にも QR コードを出す</span>
+      </label>
+      <p class="muted small">OBS の「ソース」→「＋」→「ブラウザ」で、この URL を貼り、幅 1920・高さ 1080 にします。Web カメラなどのソースより上に置くと、映像の上にコメントが流れます。</p>
+    </section>
+
+    <!-- 6. 操作 -->
+    <section class="card">
+      <h2><span class="step">6</span>表示</h2>
       <div class="row">
         <button type="button" id="start" class="primary big">表示を開始</button>
         <button type="button" id="stop" class="danger big" hidden>表示を終了</button>
@@ -107,7 +163,7 @@
       <p class="muted small" id="stats"></p>
     </section>
 
-    <details class="card advanced">
+    <details class="card advanced" id="advanced">
       <summary>詳細設定</summary>
       <label class="field-label" for="serverUrl">サーバー URL</label>
       <div class="row">
@@ -115,6 +171,11 @@
         <button type="button" id="save-server" class="ghost">保存</button>
       </div>
       <p class="muted small">Cloudflare に公開したサーバーのアドレスです。変えたあとはイベントを作り直してください。</p>
+      <label class="field-label" for="obsPort">OBS 用のポート番号</label>
+      <div class="row">
+        <input id="obsPort" type="text" inputmode="numeric" maxlength="5">
+        <button type="button" id="save-port" class="ghost">保存</button>
+      </div>
     </details>
   </main>
 

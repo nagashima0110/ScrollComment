@@ -1,5 +1,10 @@
 "use strict";
 
+/*
+ * コメントを右から左へ流す画面。2つの場所で同じものを使う。
+ * - アプリのオーバーレイ窓：preload-overlay.js の overlayBridge（IPC）で指示を受ける
+ * - OBS のブラウザソース：アプリ内のサーバー（obs-server.js）から Server-Sent Events で指示を受ける
+ */
 (() => {
   // 投稿ページ（server/public/post.js）と同じ色の並び
   const COLORS = {
@@ -13,7 +18,6 @@
     purple: "#b26bff",
     pink: "#ff6bcb",
   };
-  const FONT_FAMILY = '"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic UI","Meiryo",system-ui,sans-serif';
   /** 空いている行がないとき、待たせる最大時間。過ぎたら重ねてでも流す */
   const MAX_WAIT_MS = 2500;
   /** 待ち行列の上限。超えたら古いものから捨てる */
@@ -25,17 +29,57 @@
   const stage = document.getElementById("stage");
   const qr = document.getElementById("qr");
   const badge = document.getElementById("badge");
-  const measureCtx = document.createElement("canvas").getContext("2d");
 
+  const bridge = window.overlayBridge || createSseBridge();
+  let mode = window.overlayBridge ? "window" : "obs";
   let init = null;
-  let settings = { qrCorner: "bottom-right", qrSize: 180, fontSize: 48, durationSec: 7, opacity: 1 };
-  let paused = false;
-  let received = 0;
-  let connected = false;
+  let settings = {
+    qrCorner: "bottom-right",
+    qrSize: 180,
+    fontSize: 48,
+    durationSec: 7,
+    opacity: 1,
+    twitchShowName: true,
+    obsShowQr: false,
+  };
   /** 行ごとに、最後に流したコメント { start, width, duration } */
   let lanes = [];
+  /** 流す順番を待っているコメント { el, width, queuedAt } */
   const queue = [];
   const seen = new Set();
+
+  // ---------- OBS 用：Server-Sent Events で受け取る ----------
+
+  function createSseBridge() {
+    const handlers = {};
+    const on = (name) => (fn) => {
+      handlers[name] = fn;
+    };
+    const source = new EventSource("/stream");
+    const listen = (event, name) => {
+      source.addEventListener(event, (e) => {
+        if (!handlers[name]) return;
+        try {
+          handlers[name](JSON.parse(e.data));
+        } catch {
+          // 壊れたデータは無視する
+        }
+      });
+    };
+    listen("init", "init");
+    listen("settings", "settings");
+    listen("command", "command");
+    listen("comment", "comment");
+    listen("stop", "stop");
+    return {
+      onInit: on("init"),
+      onSettings: on("settings"),
+      onCommand: on("command"),
+      onComment: on("comment"),
+      onConnection: on("connection"),
+      onStop: on("stop"),
+    };
+  }
 
   // ---------- レイアウト ----------
 
@@ -50,21 +94,67 @@
     lanes = next;
   }
 
+  function qrVisible() {
+    return Boolean(init && init.eventId && init.qrDataUrl) && (mode === "window" || settings.obsShowQr);
+  }
+
   function applySettings() {
     qr.className = `qr ${settings.qrCorner}`;
+    qr.hidden = !qrVisible();
     const img = document.getElementById("qr-img");
     img.width = settings.qrSize;
     img.height = settings.qrSize;
     const labelSize = Math.max(13, Math.round(settings.qrSize * 0.095));
     qr.querySelector(".qr-title").style.fontSize = `${labelSize}px`;
     qr.querySelector(".qr-id").style.fontSize = `${Math.round(labelSize * 0.9)}px`;
+    // 待っているコメントは新しい文字の大きさで測り直す
+    for (const item of queue) {
+      styleComment(item.el);
+      item.width = item.el.offsetWidth;
+    }
     rebuildLanes();
   }
 
-  function measure(text) {
-    measureCtx.font = `800 ${settings.fontSize}px ${FONT_FAMILY}`;
-    // 縁取りの分だけ少し広く見積もる
-    return Math.ceil(measureCtx.measureText(text).width + settings.fontSize * 0.3);
+  // ---------- コメントの要素 ----------
+
+  function styleComment(el) {
+    el.style.fontSize = `${settings.fontSize}px`;
+    el.style.opacity = String(settings.opacity);
+    const author = el.querySelector(".src-author");
+    if (author) author.hidden = !settings.twitchShowName;
+  }
+
+  /**
+   * 会場の投稿：色つきの文字だけ。
+   * Twitch のコメント：先頭に紫のバッジ（吹き出しのアイコン＋ユーザー名）を付けて見分けられるようにする。
+   */
+  function buildComment(c) {
+    const el = document.createElement("div");
+    el.className = `comment from-${c.source === "twitch" ? "twitch" : "venue"}`;
+    if (c.source === "twitch") {
+      const tag = document.createElement("span");
+      tag.className = "src-badge";
+      const icon = document.createElement("span");
+      icon.className = "src-icon";
+      tag.appendChild(icon);
+      if (c.author) {
+        const author = document.createElement("span");
+        author.className = "src-author";
+        author.textContent = c.author;
+        tag.appendChild(author);
+      }
+      el.appendChild(tag);
+    }
+    const text = document.createElement("span");
+    text.className = "text";
+    text.textContent = c.text;
+    text.style.color = COLORS[c.color] || COLORS.white;
+    el.appendChild(text);
+    styleComment(el);
+    // 画面の外に置いて幅を測る（流す順番が来るまでここで待つ）
+    el.style.transform = "translateX(-100000px)";
+    stage.appendChild(el);
+    return el;
   }
 
   // ---------- 行の割り当て ----------
@@ -82,9 +172,7 @@
     if (prev.start + (prev.width + GAP_PX) / prevSpeed > now) return false;
     // 2) 新しいコメントの先頭が左端に着くのは、前のコメントが左端から消えた後
     const newSpeed = (W + width) / duration;
-    const newHeadAtLeft = now + W / newSpeed;
-    const prevGone = prev.start + prev.duration;
-    return newHeadAtLeft >= prevGone;
+    return now + W / newSpeed >= prev.start + prev.duration;
   }
 
   function pickLane(now, width, duration, force) {
@@ -92,11 +180,13 @@
       if (laneIsFree(i, now, width, duration)) return i;
     }
     if (!force) return -1;
-    // どうしても空かないときは、一番早く空く行に重ねる
+    // どうしても空かないときは、前のコメントが一番早く画面に入りきる行に重ねる
     let best = 0;
     let bestTime = Infinity;
+    const W = window.innerWidth;
     for (let i = 0; i < lanes.length; i++) {
-      const t = lanes[i] ? lanes[i].start + (lanes[i].width / ((window.innerWidth + lanes[i].width) / lanes[i].duration)) : 0;
+      const p = lanes[i];
+      const t = p ? p.start + p.width / ((W + p.width) / p.duration) : 0;
       if (t < bestTime) {
         bestTime = t;
         best = i;
@@ -105,27 +195,17 @@
     return best;
   }
 
-  function launch(item, lane, now, width, duration) {
+  function launch(item, lane, now, duration) {
     const W = window.innerWidth;
-    const el = document.createElement("div");
-    el.className = "comment";
-    el.textContent = item.text;
-    el.style.fontSize = `${settings.fontSize}px`;
-    el.style.color = COLORS[item.color] || COLORS.white;
-    el.style.opacity = String(settings.opacity);
+    const { el, width } = item;
     el.style.top = `${TOP_MARGIN + lane * lineHeight()}px`;
-    el.style.transform = `translateX(${W}px)`;
-    stage.appendChild(el);
-
-    // 実際の幅で動かす（見積もりとずれても画面外まで流しきる）
-    const realWidth = Math.max(width, el.offsetWidth);
     const anim = el.animate(
-      [{ transform: `translateX(${W}px)` }, { transform: `translateX(${-realWidth}px)` }],
+      [{ transform: `translateX(${W}px)` }, { transform: `translateX(${-width}px)` }],
       { duration, easing: "linear", fill: "forwards" }
     );
     anim.onfinish = () => el.remove();
     anim.oncancel = () => el.remove();
-    lanes[lane] = { start: now, width: realWidth, duration };
+    lanes[lane] = { start: now, width, duration };
   }
 
   function pump() {
@@ -134,19 +214,21 @@
     const duration = settings.durationSec * 1000;
     while (queue.length > 0) {
       const item = queue[0];
-      const width = measure(item.text);
       const force = now - item.queuedAt > MAX_WAIT_MS;
-      const lane = pickLane(now, width, duration, force);
+      const lane = pickLane(now, item.width, duration, force);
       if (lane < 0) break; // 空きが出るまで待つ（順番は守る）
       queue.shift();
-      launch(item, lane, now, width, duration);
+      launch(item, lane, now, duration);
     }
   }
 
-  function enqueue(item) {
-    if (paused) return;
-    queue.push({ ...item, queuedAt: performance.now() });
-    while (queue.length > MAX_QUEUE) queue.shift();
+  function enqueue(c) {
+    if (seen.has(c.id)) return;
+    seen.add(c.id);
+    if (seen.size > 3000) seen.clear();
+    const el = buildComment(c);
+    queue.push({ el, width: el.offsetWidth, queuedAt: performance.now() });
+    while (queue.length > MAX_QUEUE) queue.shift().el.remove();
     pump();
   }
 
@@ -160,133 +242,54 @@
   setInterval(pump, 50);
   window.addEventListener("resize", rebuildLanes);
 
-  // ---------- サーバーとの接続 ----------
+  // ---------- 接続状態の表示 ----------
 
-  let ws = null;
-  let pingTimer = 0;
-  let retry = 0;
   let badgeTimer = 0;
-
-  function report() {
-    window.overlayBridge.report({ displayId: init.displayId, connected, received });
-  }
-
-  function setConnected(value) {
-    connected = value;
+  function showConnection(venueConnected) {
     clearTimeout(badgeTimer);
-    if (value) {
+    // OBS の画面（配信）には出さない。null は会場の投稿を使っていないとき
+    if (mode !== "window" || venueConnected !== false) {
       badge.hidden = true;
-    } else {
-      // 一瞬の切断で客席に表示が出ないよう、少し待ってから出す
-      badgeTimer = setTimeout(() => {
-        badge.textContent = "コメントサーバーに再接続しています…";
-        badge.hidden = false;
-      }, 5000);
+      return;
     }
-    report();
-  }
-
-  function connect() {
-    const wsUrl = `${init.serverUrl.replace(/^http/, "ws")}/api/events/${init.eventId}/ws`;
-    try {
-      ws = new WebSocket(wsUrl);
-    } catch {
-      return scheduleReconnect();
-    }
-    ws.onopen = () => {
-      retry = 0;
-      setConnected(true);
-      clearInterval(pingTimer);
-      pingTimer = setInterval(() => ws && ws.readyState === WebSocket.OPEN && ws.send("ping"), 25_000);
-    };
-    ws.onmessage = (e) => {
-      if (e.data === "pong") return;
-      let msg;
-      try {
-        msg = JSON.parse(e.data);
-      } catch {
-        return;
-      }
-      if (msg.type !== "comment" || typeof msg.text !== "string") return;
-      if (seen.has(msg.id)) return;
-      seen.add(msg.id);
-      if (seen.size > 2000) seen.clear();
-      received++;
-      report();
-      enqueue({ text: msg.text, color: msg.color });
-    };
-    ws.onclose = () => {
-      clearInterval(pingTimer);
-      setConnected(false);
-      scheduleReconnect();
-    };
-    ws.onerror = () => {
-      try {
-        ws.close();
-      } catch {
-        // 無視
-      }
-    };
-  }
-
-  function scheduleReconnect() {
-    const delays = [1000, 2000, 5000, 10000];
-    const delay = delays[Math.min(retry, delays.length - 1)];
-    retry++;
-    setTimeout(connect, delay);
-  }
-
-  // ---------- テスト表示 ----------
-
-  const SAMPLES = [
-    ["こんにちは！", "white"],
-    ["見えてますか〜", "yellow"],
-    ["8888888888", "white"],
-    ["すごい", "red"],
-    ["なるほど、そういうことか", "cyan"],
-    ["スライドの文字がちょっと小さいかも", "white"],
-    ["wwwwwww", "green"],
-    ["質問です！後でもう一度説明してほしいです", "orange"],
-    ["いいね", "pink"],
-    ["初参加です。よろしくお願いします", "white"],
-    ["草", "green"],
-    ["わかりやすい！", "purple"],
-  ];
-
-  function runTest() {
-    if (paused) return;
-    SAMPLES.forEach(([text, color], i) => {
-      setTimeout(() => enqueue({ text, color }), i * 180);
-    });
+    // 一瞬の切断で客席に表示が出ないよう、少し待ってから出す
+    badgeTimer = setTimeout(() => {
+      badge.textContent = "コメントサーバーに再接続しています…";
+      badge.hidden = false;
+    }, 5000);
   }
 
   // ---------- メインプロセスからの指示 ----------
 
-  window.overlayBridge.onInit((payload) => {
+  bridge.onInit((payload) => {
     init = payload;
+    mode = payload.mode || mode;
     settings = { ...settings, ...payload.settings };
-    document.getElementById("qr-img").src = payload.qrDataUrl;
-    document.getElementById("qr-id").textContent = payload.eventId;
-    qr.hidden = false;
+    document.getElementById("qr-img").src = payload.qrDataUrl || "";
+    document.getElementById("qr-id").textContent = payload.eventId || "";
     applySettings();
-    connect();
   });
 
-  window.overlayBridge.onSettings((s) => {
+  bridge.onSettings((s) => {
     settings = { ...settings, ...s };
     applySettings();
   });
 
-  window.overlayBridge.onCommand((cmd) => {
-    if (cmd.type === "pause") {
-      paused = true;
-      queue.length = 0;
-    } else if (cmd.type === "resume") {
-      paused = false;
-    } else if (cmd.type === "clear") {
-      clearAll();
-    } else if (cmd.type === "test") {
-      runTest();
-    }
+  bridge.onCommand((cmd) => {
+    if (cmd.type === "clear") clearAll();
   });
+
+  bridge.onComment((c) => {
+    if (typeof c.text === "string" && c.text) enqueue(c);
+  });
+
+  bridge.onConnection((c) => showConnection(c.venue));
+
+  bridge.onStop(() => {
+    init = null;
+    clearAll();
+    applySettings();
+  });
+
+  rebuildLanes();
 })();

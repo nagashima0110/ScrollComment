@@ -25,9 +25,49 @@ html, body {
   font-weight: 800;
   line-height: 1.2;
   will-change: transform;
+  display: flex;
+  align-items: center;
+  gap: 0.25em;
+}
+
+.comment .text {
   -webkit-text-stroke: 0.14em #000;
   paint-order: stroke fill;
   text-shadow: 0 0 0.08em rgba(0, 0, 0, 0.6);
+}
+
+/*
+ * Twitch のコメントの目印：紫のバッジ（吹き出しアイコン＋ユーザー名）。
+ * アイコンは Twitch のロゴではなく、一般的な吹き出しの形にしている。
+ */
+.src-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  height: 1.7em;
+  padding: 0 0.6em 0 0.45em;
+  border-radius: 0.45em;
+  background: #9146ff;
+  border: 0.1em solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 0.25em rgba(0, 0, 0, 0.55);
+  font-size: 0.5em;
+  color: #fff;
+  font-weight: 700;
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+}
+
+.src-icon {
+  display: inline-block;
+  width: 1.25em;
+  height: 1.25em;
+  background: no-repeat center / contain
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='white' d='M5 3h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-5 4v-4H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3z'/><circle cx='8' cy='10' r='1.6' fill='%239146ff'/><circle cx='12' cy='10' r='1.6' fill='%239146ff'/><circle cx='16' cy='10' r='1.6' fill='%239146ff'/></svg>");
+}
+
+/* ユーザー名を出さないときは、アイコンだけの丸いバッジにする */
+.src-badge:not(:has(.src-author:not([hidden]))) {
+  padding: 0 0.3em;
 }
 
 /* QR はコメントより前面に置き、常に読み取れるようにする */

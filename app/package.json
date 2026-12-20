@@ -1,7 +1,7 @@
 {
   "name": "scroll-comment",
   "productName": "ScrollComment",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "会場のスクリーンに受講者のコメントを右から左へ流すオーバーレイアプリ",
   "main": "src/main.js",
   "private": true,
@@ -9,36 +9,45 @@
     "start": "electron .",
     "selftest": "electron . --selftest",
     "dist:win": "electron-builder --win",
-    "dist:mac": "electron-builder --mac"
+    "dist:mac": "electron-builder --mac",
+    "docs": "node scripts/build-docs.js",
+    "package:win": "node scripts/make-dist.js win",
+    "package:mac": "node scripts/make-dist.js mac"
   },
   "dependencies": {
     "qrcode": "^1.5.4"
   },
   "devDependencies": {
     "electron": "^39.0.0",
-    "electron-builder": "^26.0.0"
+    "electron-builder": "^26.0.0",
+    "marked": "^15.0.0",
+    "yazl": "^3.3.1"
   },
   "build": {
     "appId": "com.scrollcomment.app",
     "productName": "ScrollComment",
-    "directories": { "output": "dist" },
+    "directories": { "output": "dist", "buildResources": "build" },
     "files": ["src/**/*", "config.json", "package.json"],
     "win": {
-      "target": [
-        { "target": "nsis", "arch": ["x64"] },
-        { "target": "portable", "arch": ["x64"] }
-      ]
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "build/icon.png"
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
-    },
-    "portable": {
-      "artifactName": "${productName}-${version}-portable.${ext}"
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "ScrollComment-Setup-${version}.${ext}",
+      "shortcutName": "ScrollComment"
     },
     "mac": {
       "target": [{ "target": "dmg", "arch": ["universal"] }],
-      "category": "public.app-category.productivity"
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
+      "identity": "-",
+      "hardenedRuntime": false
+    },
+    "dmg": {
+      "artifactName": "ScrollComment-${version}.${ext}"
     }
   }
 }

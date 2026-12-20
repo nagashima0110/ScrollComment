@@ -199,3 +199,40 @@ button.ghost:hover:not(:disabled) { background: #f3f4f6; }
 
 .advanced summary { cursor: pointer; font-weight: 600; }
 .advanced[open] summary { margin-bottom: 10px; }
+
+.optional {
+  margin-left: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #eef0f3;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  cursor: pointer;
+}
+
+.check input { width: 16px; height: 16px; accent-color: var(--accent); }
+
+.obs-url { align-items: center; }
+
+.obs-url code {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f3f4f6;
+  font: 13px/1.4 ui-monospace, Consolas, monospace;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.small-btn { padding: 4px 10px; font-size: 12px; }
+
+.version { margin-left: 6px; font-size: 12px; font-weight: 500; color: var(--muted); }

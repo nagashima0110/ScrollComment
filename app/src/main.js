@@ -1,15 +1,21 @@
 "use strict";
 
-const { app, BrowserWindow, ipcMain, screen } = require("electron");
+const { app, BrowserWindow, ipcMain, screen, clipboard } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const QRCode = require("qrcode");
+const { VenueSource } = require("./sources/venue");
+const { TwitchSource, normalizeChannel } = require("./sources/twitch");
+const { ObsServer } = require("./obs-server");
 
 const isMac = process.platform === "darwin";
 const appConfig = readJson(path.join(__dirname, "..", "config.json"), {});
 
+const DEFAULT_TWITCH_IGNORE = "nightbot, streamelements, streamlabs, moobot, fossabot, wizebot, soundalerts, sery_bot, kofistreambot";
+
 const DEFAULT_SETTINGS = {
-  serverUrl: appConfig.defaultServerUrl || "http://localhost:8787",
+  // 配布版は config.json に書いたサーバー URL を使う。空なら設定画面で入力してもらう（開発中はローカルサーバー）
+  serverUrl: appConfig.defaultServerUrl || (app.isPackaged ? "" : "http://localhost:8787"),
   eventId: "",
   eventName: "",
   displayIds: [],
@@ -18,16 +24,40 @@ const DEFAULT_SETTINGS = {
   fontSize: 48,
   durationSec: 7,
   opacity: 1,
+  // Twitch
+  twitchEnabled: false,
+  twitchChannel: "",
+  twitchShowName: true,
+  twitchMaxPerSec: 5,
+  twitchIgnoreUsers: DEFAULT_TWITCH_IGNORE,
+  twitchIgnoreCommands: true,
+  // OBS
+  obsEnabled: true,
+  obsPort: 17345,
+  obsShowQr: false,
 };
+
+/** 表示に関わる設定（変えるとオーバーレイと OBS にすぐ反映する） */
+const VIEW_KEYS = ["qrCorner", "qrSize", "fontSize", "durationSec", "opacity", "twitchShowName", "obsShowQr"];
+/** 変えると Twitch の接続をやり直す設定 */
+const TWITCH_KEYS = ["twitchEnabled", "twitchChannel", "twitchIgnoreUsers", "twitchIgnoreCommands"];
 
 let settings = { ...DEFAULT_SETTINGS };
 let controlWin = null;
 /** displayId -> BrowserWindow */
 const overlays = new Map();
-/** displayId -> { connected, received } */
-const overlayStatus = new Map();
-let paused = false;
 let topmostTimer = null;
+
+let running = false;
+let paused = false;
+/** 表示中のイベント情報（オーバーレイと OBS に最初に送る内容）。停止中は null */
+let initPayload = null;
+let venue = null;
+let twitch = null;
+let obs = null;
+let obsStatus = { listening: false, port: 0, error: "", clients: 0 };
+const received = { venue: 0, twitch: 0 };
+let twitchBucket = { second: 0, count: 0 };
 
 // ---------- 設定の保存と読み込み ----------
 
@@ -60,13 +90,24 @@ function normalizedServerUrl() {
   return String(settings.serverUrl || "").trim().replace(/\/+$/, "");
 }
 
+function hasEvent() {
+  return /^\d{6}$/.test(settings.eventId);
+}
+
+function twitchConfigured() {
+  return settings.twitchEnabled && /^[a-z0-9_]{1,25}$/.test(normalizeChannel(settings.twitchChannel));
+}
+
 function postUrl() {
   return `${normalizedServerUrl()}/e/${settings.eventId}`;
 }
 
-function overlaySettings() {
-  const { qrCorner, qrSize, fontSize, durationSec, opacity } = settings;
-  return { qrCorner, qrSize, fontSize, durationSec, opacity };
+function viewSettings() {
+  return Object.fromEntries(VIEW_KEYS.map((k) => [k, settings[k]]));
+}
+
+function obsUrl() {
+  return `http://127.0.0.1:${settings.obsPort}/`;
 }
 
 // ---------- 画面（ディスプレイ）の一覧 ----------
@@ -88,6 +129,7 @@ function listDisplays() {
 
 async function api(method, pathname, body) {
   const base = normalizedServerUrl();
+  if (!base) throw new Error("サーバー URL が設定されていません。画面下の「詳細設定」で入力してください");
   if (!/^https?:\/\//.test(base)) throw new Error("サーバー URL が正しくありません");
   let res;
   try {
@@ -109,9 +151,9 @@ async function api(method, pathname, body) {
 
 function createControlWindow() {
   controlWin = new BrowserWindow({
-    width: 520,
-    height: 860,
-    minWidth: 440,
+    width: 540,
+    height: 900,
+    minWidth: 460,
     minHeight: 600,
     title: "ScrollComment",
     backgroundColor: "#f4f5f7",
@@ -134,14 +176,33 @@ function sendToControl(channel, payload) {
   if (controlWin && !controlWin.isDestroyed()) controlWin.webContents.send(channel, payload);
 }
 
+function currentStatus() {
+  return {
+    running,
+    paused,
+    displays: overlays.size,
+    venue: venue ? { enabled: true, connected: venue.connected } : { enabled: false, connected: false },
+    twitch: twitch ? { enabled: true, status: twitch.status, channel: twitch.channel } : { enabled: false, status: "disconnected", channel: "" },
+    received: { ...received },
+    obs: { ...obsStatus, enabled: settings.obsEnabled, url: obsUrl() },
+  };
+}
+
+let statusTimer = null;
+/** 状態の通知はまとめて送る（コメントが多いときに設定画面が重くならないように） */
 function broadcastStatus() {
-  const list = [...overlayStatus.entries()].map(([displayId, s]) => ({ displayId, ...s }));
-  sendToControl("overlay:status", { running: overlays.size > 0, paused, overlays: list });
+  if (statusTimer) return;
+  statusTimer = setTimeout(() => {
+    statusTimer = null;
+    const status = currentStatus();
+    sendToControl("app:status", status);
+    sendToOverlays("overlay:connection", { venue: status.venue.enabled ? status.venue.connected : null });
+  }, 150);
 }
 
 // ---------- オーバーレイ ----------
 
-function createOverlay(display, initPayload) {
+function createOverlay(display) {
   const { bounds } = display;
   const win = new BrowserWindow({
     x: bounds.x,
@@ -178,41 +239,103 @@ function createOverlay(display, initPayload) {
   win.loadFile(path.join(__dirname, "overlay.html"));
 
   win.webContents.once("did-finish-load", () => {
-    win.webContents.send("overlay:init", { ...initPayload, displayId: display.id });
+    win.webContents.send("overlay:init", { ...initPayload, mode: "window" });
     win.showInactive();
     // 拡大率の違う画面をまたぐとサイズがずれることがあるので、表示後にもう一度合わせる
     win.setBounds(bounds);
+    broadcastStatus();
   });
 
   win.on("closed", () => {
     overlays.delete(display.id);
-    overlayStatus.delete(display.id);
     broadcastStatus();
   });
 
   overlays.set(display.id, win);
-  overlayStatus.set(display.id, { connected: false, received: 0 });
   return win;
 }
 
-async function startOverlays() {
-  if (!/^\d{6}$/.test(settings.eventId)) throw new Error("先にイベントを作るか、イベント ID を確認してください");
-  const displays = screen.getAllDisplays().filter((d) => settings.displayIds.includes(d.id));
-  if (displays.length === 0) throw new Error("コメントを流す画面を選んでください");
+function sendToOverlays(channel, payload) {
+  for (const win of overlays.values()) {
+    if (!win.isDestroyed()) win.webContents.send(channel, payload);
+  }
+}
 
-  stopOverlays();
+// ---------- コメントの受信と配信 ----------
+
+/** Twitch のコメントは1秒あたりの上限を超えたら捨てる（人気チャンネルで画面が埋まらないように） */
+function allowTwitch() {
+  const sec = Math.floor(Date.now() / 1000);
+  if (twitchBucket.second !== sec) twitchBucket = { second: sec, count: 0 };
+  if (twitchBucket.count >= settings.twitchMaxPerSec) return false;
+  twitchBucket.count++;
+  return true;
+}
+
+function dispatch(comment) {
+  if (!running || paused) return;
+  if (comment.source === "twitch" && !comment.test && !allowTwitch()) return;
+  if (!comment.test) received[comment.source]++;
+  sendToOverlays("overlay:comment", comment);
+  if (obs) obs.send("comment", comment);
+  broadcastStatus();
+}
+
+function startTwitch() {
+  stopTwitch();
+  if (!twitchConfigured()) return;
+  twitch = new TwitchSource({
+    channel: settings.twitchChannel,
+    ignoreUsers: String(settings.twitchIgnoreUsers || "").split(/[,\s]+/),
+    ignoreCommands: settings.twitchIgnoreCommands,
+  });
+  twitch.on("comment", dispatch);
+  twitch.on("status", broadcastStatus);
+  twitch.start();
+}
+
+function stopTwitch() {
+  if (!twitch) return;
+  twitch.removeAllListeners();
+  twitch.stop();
+  twitch = null;
+}
+
+async function start() {
+  const useVenue = hasEvent();
+  const useTwitch = twitchConfigured();
+  if (!useVenue && !useTwitch) {
+    throw new Error("先にイベントを作るか、Twitch のチャンネル名を設定してください");
+  }
+  const displays = screen.getAllDisplays().filter((d) => settings.displayIds.includes(d.id));
+  if (displays.length === 0 && !settings.obsEnabled) {
+    throw new Error("コメントを流す画面を選ぶか、OBS 用の画面を有効にしてください");
+  }
+
+  stop();
   paused = false;
-  const url = postUrl();
-  const qrDataUrl = await QRCode.toDataURL(url, { margin: 1, width: 512, errorCorrectionLevel: "M" });
-  const initPayload = {
-    serverUrl: normalizedServerUrl(),
-    eventId: settings.eventId,
-    eventName: settings.eventName,
-    postUrl: url,
-    qrDataUrl,
-    settings: overlaySettings(),
+  received.venue = 0;
+  received.twitch = 0;
+
+  initPayload = {
+    eventId: useVenue ? settings.eventId : "",
+    eventName: useVenue ? settings.eventName : "",
+    postUrl: useVenue ? postUrl() : "",
+    qrDataUrl: useVenue ? await QRCode.toDataURL(postUrl(), { margin: 1, width: 512, errorCorrectionLevel: "M" }) : "",
+    settings: viewSettings(),
   };
-  for (const d of displays) createOverlay(d, initPayload);
+  running = true;
+
+  if (useVenue) {
+    venue = new VenueSource({ serverUrl: normalizedServerUrl(), eventId: settings.eventId });
+    venue.on("comment", dispatch);
+    venue.on("status", broadcastStatus);
+    venue.start();
+  }
+  if (useTwitch) startTwitch();
+
+  for (const d of displays) createOverlay(d);
+  if (obs) obs.send("init", { ...initPayload, mode: "obs" });
 
   // 他のアプリが最前面を取った場合に備えて、定期的に最前面へ戻す
   clearInterval(topmostTimer);
@@ -227,22 +350,49 @@ async function startOverlays() {
   broadcastStatus();
 }
 
-function stopOverlays() {
+function stop() {
   clearInterval(topmostTimer);
   topmostTimer = null;
+  if (venue) {
+    venue.removeAllListeners();
+    venue.stop();
+    venue = null;
+  }
+  stopTwitch();
   for (const win of [...overlays.values()]) {
     if (!win.isDestroyed()) win.destroy();
   }
   overlays.clear();
-  overlayStatus.clear();
+  running = false;
   paused = false;
+  initPayload = null;
+  if (obs) obs.send("stop", {});
   broadcastStatus();
 }
 
-function sendToOverlays(channel, payload) {
-  for (const win of overlays.values()) {
-    if (!win.isDestroyed()) win.webContents.send(channel, payload);
-  }
+// ---------- テスト表示 ----------
+
+const SAMPLES = [
+  ["こんにちは！", "white", "venue"],
+  ["見えてますか〜", "yellow", "venue"],
+  ["8888888888", "white", "venue"],
+  ["配信から見てます！", "white", "twitch", "PurpleFan"],
+  ["すごい", "red", "venue"],
+  ["なるほど、そういうことか", "cyan", "venue"],
+  ["音声クリアです", "white", "twitch", "たなか_live"],
+  ["スライドの文字がちょっと小さいかも", "white", "venue"],
+  ["wwwwwww", "green", "venue"],
+  ["質問です！後でもう一度説明してほしいです", "orange", "venue"],
+  ["GG", "white", "twitch", "night_owl"],
+  ["わかりやすい！", "purple", "venue"],
+];
+
+function runTest() {
+  SAMPLES.forEach(([text, color, source, author], i) => {
+    setTimeout(() => {
+      dispatch({ id: `test-${Date.now()}-${i}`, text, color, source, author, test: true });
+    }, i * 180);
+  });
 }
 
 /** 各画面に大きく番号を出して、どれが何番か分かるようにする */
@@ -272,15 +422,53 @@ function identifyDisplays() {
   }
 }
 
+// ---------- OBS ----------
+
+function startObsServer() {
+  stopObsServer();
+  if (!settings.obsEnabled) return;
+  obs = new ObsServer({
+    port: settings.obsPort,
+    staticDir: __dirname,
+    getInitPayload: () => (initPayload ? { ...initPayload, mode: "obs" } : null),
+  });
+  obs.on("status", (s) => {
+    obsStatus = s;
+    broadcastStatus();
+  });
+  obs.start();
+}
+
+function stopObsServer() {
+  if (!obs) return;
+  obs.removeAllListeners();
+  obs.stop();
+  obs = null;
+  obsStatus = { listening: false, port: 0, error: "", clients: 0 };
+}
+
 // ---------- IPC ----------
 
 function registerIpc() {
   ipcMain.handle("settings:get", () => settings);
+  ipcMain.handle("app:version", () => app.getVersion());
 
   ipcMain.handle("settings:set", (_e, patch) => {
+    const before = settings;
     settings = { ...settings, ...patch };
+    if (patch.twitchChannel !== undefined) settings.twitchChannel = normalizeChannel(patch.twitchChannel);
     saveSettings();
-    sendToOverlays("overlay:settings", overlaySettings());
+    const changed = (keys) => keys.some((k) => before[k] !== settings[k]);
+
+    if (changed(VIEW_KEYS)) {
+      const view = viewSettings();
+      if (initPayload) initPayload.settings = view;
+      sendToOverlays("overlay:settings", view);
+      if (obs) obs.send("settings", view);
+    }
+    if (running && changed(TWITCH_KEYS)) startTwitch();
+    if (changed(["obsEnabled", "obsPort"])) startObsServer();
+    broadcastStatus();
     return settings;
   });
 
@@ -301,46 +489,97 @@ function registerIpc() {
     return data;
   });
 
-  ipcMain.handle("event:postUrl", () => (settings.eventId ? postUrl() : ""));
+  ipcMain.handle("event:clear", () => {
+    settings = { ...settings, eventId: "", eventName: "" };
+    saveSettings();
+    return settings;
+  });
 
-  ipcMain.handle("overlay:start", () => startOverlays());
-  ipcMain.handle("overlay:stop", () => stopOverlays());
+  ipcMain.handle("event:postUrl", () => (hasEvent() ? postUrl() : ""));
+  ipcMain.handle("status:get", () => currentStatus());
+
+  ipcMain.handle("overlay:start", () => start());
+  ipcMain.handle("overlay:stop", () => stop());
   ipcMain.handle("overlay:pause", (_e, value) => {
     paused = Boolean(value);
-    sendToOverlays("overlay:command", { type: paused ? "pause" : "resume" });
     broadcastStatus();
   });
-  ipcMain.handle("overlay:clear", () => sendToOverlays("overlay:command", { type: "clear" }));
-  ipcMain.handle("overlay:test", () => sendToOverlays("overlay:command", { type: "test" }));
-
-  // オーバーレイ → 設定画面への状態通知
-  ipcMain.on("overlay:report", (_e, report) => {
-    if (!overlayStatus.has(report.displayId)) return;
-    overlayStatus.set(report.displayId, { connected: report.connected, received: report.received });
-    broadcastStatus();
+  ipcMain.handle("overlay:clear", () => {
+    sendToOverlays("overlay:command", { type: "clear" });
+    if (obs) obs.send("command", { type: "clear" });
   });
+  ipcMain.handle("overlay:test", () => runTest());
+  ipcMain.handle("clipboard:write", (_e, text) => clipboard.writeText(String(text)));
 }
 
-// ---------- 動作確認用（npm run selftest） ----------
+// ---------- 動作確認用 ----------
 
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** npm run selftest -- --event=123456 --twitch=channel : メイン画面に表示してテスト表示し、画像を書き出して終了 */
 async function runSelfTest() {
-  const outDir = process.cwd();
   const primary = screen.getPrimaryDisplay();
   settings.displayIds = [primary.id];
-  const eventArg = process.argv.find((a) => a.startsWith("--event="));
-  if (eventArg) settings.eventId = eventArg.split("=")[1];
-  if (!/^\d{6}$/.test(settings.eventId)) settings.eventId = "000000";
-  await startOverlays();
+  const arg = (name) => (process.argv.find((a) => a.startsWith(`--${name}=`)) || "").split("=")[1];
+  settings.eventId = arg("event") || "";
+  if (arg("twitch")) {
+    settings.twitchEnabled = true;
+    settings.twitchChannel = arg("twitch");
+  } else {
+    settings.twitchEnabled = false;
+  }
+  if (!settings.eventId && !settings.twitchEnabled) settings.eventId = "000000";
+  startObsServer();
+  await start();
+  // --hold=ミリ秒：テスト表示の前に待つ（その間に OBS 用のページを開いて確かめられる）
+  await wait(Number(arg("hold")) || (arg("twitch") ? 9000 : 1500));
+  runTest();
+  await wait(3500);
   const win = overlays.get(primary.id);
-  await new Promise((r) => setTimeout(r, 1500));
-  sendToOverlays("overlay:command", { type: "test" });
-  await new Promise((r) => setTimeout(r, 3500));
   const image = await win.webContents.capturePage();
-  const file = path.join(outDir, `selftest-${Date.now()}.png`);
+  const file = path.join(process.cwd(), `selftest-${Date.now()}.png`);
   fs.writeFileSync(file, image.toPNG());
   console.log("SELFTEST_CAPTURE", file);
-  console.log("SELFTEST_STATUS", JSON.stringify([...overlayStatus.values()]));
+  console.log("SELFTEST_STATUS", JSON.stringify(currentStatus()));
   app.quit();
+}
+
+/** 設定画面の見た目と、イベント作成 → 表示開始 → 終了までの操作を通しで試す */
+function runControlSelfTest() {
+  createControlWindow();
+  const wc = controlWin.webContents;
+  wc.once("did-finish-load", async () => {
+    await wait(1500);
+    const image = await wc.capturePage();
+    const file = path.join(process.cwd(), `selftest-control-${Date.now()}.png`);
+    fs.writeFileSync(file, image.toPNG());
+    console.log("SELFTEST_CAPTURE", file);
+    const js = (code) => wc.executeJavaScript(code);
+    // Twitch と OBS の欄も撮る
+    await js(`(() => { document.getElementById("twitchEnabled").closest("section").scrollIntoView(); window.scrollBy(0, -64); })()`);
+    await wait(300);
+    const file2 = path.join(process.cwd(), `selftest-control-2-${Date.now()}.png`);
+    fs.writeFileSync(file2, (await wc.capturePage()).toPNG());
+    console.log("SELFTEST_CAPTURE", file2);
+    await js(`window.scrollTo(0, 0)`);
+    await js(`document.getElementById("event-name").value = "自動テスト";
+      document.getElementById("create-form").requestSubmit();`);
+    await wait(1500);
+    console.log("SELFTEST_EVENT_MSG", await js(`document.getElementById("event-msg").textContent`));
+    await js(`(() => { const cb = document.querySelector("#displays input"); if (!cb.checked) cb.click(); })()`);
+    await wait(300);
+    await js(`document.getElementById("start").click()`);
+    await wait(3000);
+    await js(`document.getElementById("test").click()`);
+    await wait(1000);
+    console.log("SELFTEST_RUN_MSG", await js(`document.getElementById("run-msg").textContent`));
+    console.log("SELFTEST_PILL", await js(`document.getElementById("conn").textContent`));
+    console.log("SELFTEST_STATS", await js(`document.getElementById("stats").textContent`));
+    await js(`document.getElementById("stop").click()`);
+    await wait(500);
+    console.log("SELFTEST_AFTER_STOP", await js(`document.getElementById("conn").textContent`), overlays.size);
+    app.quit();
+  });
 }
 
 // ---------- 起動 ----------
@@ -371,41 +610,6 @@ if (!app.requestSingleInstanceLock()) {
       sendToControl("displays:changed");
     });
 
-    if (process.argv.includes("--selftest-control")) {
-      // 設定画面の見た目を確かめる（画像を書き出して終了）
-      createControlWindow();
-      controlWin.webContents.once("did-finish-load", () => {
-        setTimeout(async () => {
-          const wc = controlWin.webContents;
-          const image = await wc.capturePage();
-          const file = path.join(process.cwd(), `selftest-control-${Date.now()}.png`);
-          fs.writeFileSync(file, image.toPNG());
-          console.log("SELFTEST_CAPTURE", file);
-          // 画面の操作を通しで試す: イベント作成 → 1番目の画面を選ぶ → 表示開始 → 状態を読む → 終了
-          const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-          const js = (code) => wc.executeJavaScript(code);
-          await js(`document.getElementById("event-name").value = "自動テスト";
-            document.getElementById("create-form").requestSubmit();`);
-          await wait(1500);
-          console.log("SELFTEST_EVENT_MSG", await js(`document.getElementById("event-msg").textContent`));
-          await js(`(() => { const cb = document.querySelector("#displays input"); if (!cb.checked) cb.click(); })()`);
-          await wait(300);
-          await js(`document.getElementById("start").click()`);
-          await wait(3000);
-          await js(`document.getElementById("test").click()`);
-          await wait(1000);
-          console.log("SELFTEST_RUN_MSG", await js(`document.getElementById("run-msg").textContent`));
-          console.log("SELFTEST_PILL", await js(`document.getElementById("conn").textContent`));
-          console.log("SELFTEST_STATS", await js(`document.getElementById("stats").textContent`));
-          await js(`document.getElementById("stop").click()`);
-          await wait(500);
-          console.log("SELFTEST_AFTER_STOP", await js(`document.getElementById("conn").textContent`), overlays.size);
-          app.quit();
-        }, 1500);
-      });
-      return;
-    }
-
     if (process.argv.includes("--selftest")) {
       runSelfTest().catch((err) => {
         console.error("SELFTEST_ERROR", err);
@@ -414,8 +618,17 @@ if (!app.requestSingleInstanceLock()) {
       return;
     }
 
+    startObsServer();
+    if (process.argv.includes("--selftest-control")) {
+      runControlSelfTest();
+      return;
+    }
     createControlWindow();
   });
 
   app.on("window-all-closed", () => app.quit());
+  app.on("before-quit", () => {
+    stop();
+    stopObsServer();
+  });
 }

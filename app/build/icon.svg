@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2b4bd8"/>
+      <stop offset="1" stop-color="#16246b"/>
+    </linearGradient>
+  </defs>
+  <!-- macOS のアイコン枠に合わせて少し内側に描く -->
+  <rect x="100" y="100" width="824" height="824" rx="190" fill="url(#bg)"/>
+  <!-- 流れるコメント（右から左へ） -->
+  <g stroke-linecap="round">
+    <line x1="300" y1="350" x2="700" y2="350" stroke="#ffffff" stroke-width="84"/>
+    <line x1="810" y1="350" x2="830" y2="350" stroke="#ffffff" stroke-opacity="0.35" stroke-width="84"/>
+    <line x1="200" y1="512" x2="520" y2="512" stroke="#ffe14d" stroke-width="84"/>
+    <line x1="630" y1="512" x2="650" y2="512" stroke="#ffe14d" stroke-opacity="0.35" stroke-width="84"/>
+    <line x1="380" y1="674" x2="640" y2="674" stroke="#b26bff" stroke-width="84"/>
+    <line x1="750" y1="674" x2="770" y2="674" stroke="#b26bff" stroke-opacity="0.35" stroke-width="84"/>
+  </g>
+</svg>

@@ -4,7 +4,7 @@
   const $ = (id) => document.getElementById(id);
   const sc = window.sc;
   let settings = null;
-  let status = { running: false, paused: false, overlays: [] };
+  let status = null;
 
   /** ipcMain.handle から投げたエラーの前置きを取り除く */
   function errorText(err) {
@@ -24,6 +24,10 @@
     $("current-name").textContent = settings.eventName || "";
     $("current-id").textContent = settings.eventId || "";
     $("post-url").textContent = has ? `投稿ページ: ${await sc.postUrl()}` : "";
+    $("event-clear-row").hidden = !has;
+    const noServer = !settings.serverUrl;
+    $("server-missing").hidden = !noServer;
+    if (noServer) $("advanced").open = true;
   }
 
   document.querySelectorAll(".tab").forEach((tab) => {
@@ -115,6 +119,7 @@
     fontSize: (v) => `${v}px`,
     durationSec: (v) => `${Number(v).toFixed(1)}秒`,
     opacity: (v) => `${Math.round(v * 100)}%`,
+    twitchMaxPerSec: (v) => `${v}件`,
   };
 
   function renderAppearance() {
@@ -142,28 +147,135 @@
     });
   }
 
+  // ---------- Twitch ----------
+
+  const TWITCH_STATUS = {
+    connecting: ["接続しています…", ""],
+    joined: ["チャットにつながりました", "ok"],
+    "not-found": ["チャンネルが見つかりません。名前を確かめてください", "ng"],
+    disconnected: ["切断しました。再接続します…", "ng"],
+  };
+
+  function renderTwitch() {
+    $("twitchEnabled").checked = settings.twitchEnabled;
+    $("twitchChannel").value = settings.twitchChannel;
+    $("twitchShowName").checked = settings.twitchShowName;
+    $("twitchIgnoreCommands").checked = settings.twitchIgnoreCommands;
+    $("twitchIgnoreUsers").value = settings.twitchIgnoreUsers;
+  }
+
+  function renderTwitchStatus() {
+    const el = $("twitch-msg");
+    if (!settings.twitchEnabled) return setMsg(el, "");
+    if (!settings.twitchChannel) return setMsg(el, "チャンネル名を入力して保存してください", "ng");
+    if (!status || !status.running || !status.twitch.enabled) {
+      return setMsg(el, `#${settings.twitchChannel}（表示を開始すると接続します）`);
+    }
+    const [text, kind] = TWITCH_STATUS[status.twitch.status] || ["", ""];
+    setMsg(el, `#${status.twitch.channel}：${text}`, kind);
+  }
+
+  for (const key of ["twitchEnabled", "twitchShowName", "twitchIgnoreCommands"]) {
+    $(key).addEventListener("change", async () => {
+      settings = await sc.setSettings({ [key]: $(key).checked });
+      renderTwitchStatus();
+    });
+  }
+
+  async function saveTwitchChannel() {
+    settings = await sc.setSettings({ twitchChannel: $("twitchChannel").value });
+    $("twitchChannel").value = settings.twitchChannel;
+    renderTwitchStatus();
+  }
+  $("save-twitch").addEventListener("click", saveTwitchChannel);
+  $("twitchChannel").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") saveTwitchChannel();
+  });
+
+  $("save-ignore").addEventListener("click", async () => {
+    settings = await sc.setSettings({ twitchIgnoreUsers: $("twitchIgnoreUsers").value.trim() });
+  });
+
+  // ---------- OBS ----------
+
+  function renderObs() {
+    $("obsEnabled").checked = settings.obsEnabled;
+    $("obsShowQr").checked = settings.obsShowQr;
+    $("obsPort").value = settings.obsPort;
+  }
+
+  function renderObsStatus() {
+    const obs = status && status.obs;
+    $("obs-url").textContent = obs ? obs.url : "";
+    $("copy-obs").disabled = !settings.obsEnabled;
+    const el = $("obs-msg");
+    if (!settings.obsEnabled || !obs) return setMsg(el, "");
+    if (obs.error) return setMsg(el, obs.error, "ng");
+    if (!obs.listening) return setMsg(el, "準備しています…");
+    setMsg(el, obs.clients > 0 ? `OBS とつながっています（${obs.clients}）` : "OBS からの接続を待っています", obs.clients > 0 ? "ok" : "");
+  }
+
+  for (const key of ["obsEnabled", "obsShowQr"]) {
+    $(key).addEventListener("change", async () => {
+      settings = await sc.setSettings({ [key]: $(key).checked });
+      renderObsStatus();
+    });
+  }
+
+  $("copy-obs").addEventListener("click", async () => {
+    await sc.copy($("obs-url").textContent);
+    $("copy-obs").textContent = "コピーしました";
+    setTimeout(() => {
+      $("copy-obs").textContent = "コピー";
+    }, 1500);
+  });
+
+  $("save-port").addEventListener("click", async () => {
+    const port = Number($("obsPort").value);
+    if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+      $("obsPort").value = settings.obsPort;
+      return;
+    }
+    settings = await sc.setSettings({ obsPort: port });
+  });
+
   // ---------- 表示の操作 ----------
 
   function renderStatus() {
-    const { running, paused, overlays } = status;
+    if (!status) return;
+    const { running, paused, venue, twitch, received, displays } = status;
     $("start").hidden = running;
     $("stop").hidden = !running;
     for (const id of ["pause", "clear", "test"]) $(id).disabled = !running;
     $("pause").textContent = paused ? "再開" : "一時停止";
 
     const pill = $("conn");
+    const venueOk = !venue.enabled || venue.connected;
+    const twitchOk = !twitch.enabled || twitch.status === "joined";
     if (!running) {
       pill.className = "pill off";
       pill.textContent = "停止中";
-    } else if (overlays.length > 0 && overlays.every((o) => o.connected)) {
-      pill.className = paused ? "pill warn" : "pill on";
-      pill.textContent = paused ? "一時停止中" : "受信中";
+    } else if (paused) {
+      pill.className = "pill warn";
+      pill.textContent = "一時停止中";
+    } else if (venueOk && twitchOk) {
+      pill.className = "pill on";
+      pill.textContent = "受信中";
     } else {
       pill.className = "pill ng";
       pill.textContent = "接続中…";
     }
-    const received = overlays.reduce((max, o) => Math.max(max, o.received), 0);
-    $("stats").textContent = running ? `受け取ったコメント: ${received} 件 ／ 表示中の画面: ${overlays.length}` : "";
+
+    if (running) {
+      const parts = [];
+      if (venue.enabled) parts.push(`会場 ${received.venue} 件`);
+      if (twitch.enabled) parts.push(`Twitch ${received.twitch} 件`);
+      $("stats").textContent = `受け取ったコメント: ${parts.join(" ／ ")} ／ 表示中の画面: ${displays}${status.obs.clients > 0 ? " ＋ OBS" : ""}`;
+    } else {
+      $("stats").textContent = "";
+    }
+    renderTwitchStatus();
+    renderObsStatus();
   }
 
   sc.onStatus((s) => {
@@ -184,6 +296,12 @@
   $("clear").addEventListener("click", () => sc.clear());
   $("test").addEventListener("click", () => sc.test());
 
+  $("event-clear").addEventListener("click", async () => {
+    settings = await sc.clearEvent();
+    setMsg($("event-msg"), "イベントを外しました。Twitch のコメントだけを流せます");
+    renderEvent();
+  });
+
   // ---------- 詳細設定 ----------
 
   $("save-server").addEventListener("click", async () => {
@@ -198,10 +316,14 @@
 
   (async () => {
     settings = await sc.getSettings();
+    $("version").textContent = `v${await sc.version()}`;
     $("serverUrl").value = settings.serverUrl;
     await renderEvent();
     await renderDisplays();
     renderAppearance();
+    renderTwitch();
+    renderObs();
+    status = await sc.getStatus();
     renderStatus();
   })();
 })();

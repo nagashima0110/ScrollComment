@@ -6,20 +6,28 @@
 - 講師 PC 用アプリ：Windows / Mac（Electron）
 - サーバー：Cloudflare Workers + Durable Objects（**無料枠**で動作）
 - 受講者：アプリのインストール不要。QR コードを読み取ってブラウザから投稿
+- **Twitch のチャット**も取り込んで一緒に流せます（先頭に紫のバッジが付きます）
+- **OBS** のブラウザソースとして取り込み、Web カメラの映像などに重ねて配信できます
 
 ## しくみ
 
 ```
 [受講者のスマホ] ──投稿(HTTP)──▶ [Cloudflare Worker] ──▶ [Durable Object（イベントごとに1つ）]
                                                                 │ WebSocket
-                                                                ▼
-                                                   [講師PCのオーバーレイアプリ] → スクリーンに流す
+[Twitch のチャット] ─────────── IRC（WebSocket）────────────┐  │
+                                                            ▼  ▼
+                                                   [講師PCのアプリ（メインプロセス）]
+                                                     │ IPC                 │ Server-Sent Events
+                                                     ▼                     ▼
+                                     オーバーレイ窓（スクリーン）   OBS のブラウザソース（http://127.0.0.1:17345/）
 ```
+
+Twitch のコメントは講師 PC が直接受け取るので、Cloudflare の無料枠を使いません。
 
 | フォルダ | 中身 |
 |---|---|
 | `server/` | Cloudflare Worker（API）、Durable Object `EventRoom`、投稿ページ（`server/public/`） |
-| `app/` | Electron アプリ。設定画面（`control.*`）と透過オーバーレイ（`overlay.*`） |
+| `app/` | Electron アプリ。設定画面（`control.*`）、コメントを流す画面（`overlay.*`、オーバーレイ窓と OBS で共通）、受信（`sources/venue.js`・`sources/twitch.js`）、OBS 用サーバー（`obs-server.js`） |
 
 ### API
 
@@ -69,20 +77,32 @@ npx wrangler deploy
 
 次のどちらかで設定します。
 
-- **配布するアプリに最初から入れる**：`app/config.json` の `defaultServerUrl` を書き換えてからビルドします
+- **配布するアプリに最初から入れる**：配布用 zip を作るときに環境変数 `SC_SERVER_URL` を指定します（下の「3. 配布用 zip を作る」）
 - **起動後に設定する**：設定画面の一番下の「詳細設定」→「サーバー URL」に入力して保存します
 
-### 3. アプリをビルドする
+### 3. 配布用 zip を作る
+
+配布用 zip には、インストーラー、`はじめにお読みください.txt`、HTML のマニュアル（`docs/manual/` から作成）が入ります。
 
 ```powershell
 cd app
 npm install
-npm run dist:win
+npm run package:win
 ```
 
-Mac 版は Mac 上で `npm run dist:mac` を実行します。または GitHub に `v0.1.0` のようなタグを push すると、GitHub Actions（`.github/workflows/build-app.yml`）が Windows 版と Mac 版を両方作り、Actions の Artifacts からダウンロードできます。
+`app/dist/ScrollComment-<版>-windows.zip` ができます。Mac 版（`ScrollComment-<版>-mac.zip`）は Mac 上で `npm run package:mac` を実行します。
 
-> **Mac の注意**：Apple の署名をしていないため、初回は「開発元を確認できません」と出ます。アプリを右クリック →「開く」で起動してください。広く配布する場合は Apple Developer Program（年 $99）で署名と公証を行います。
+環境変数 `SC_SERVER_URL` にサーバー URL を入れて実行すると、その URL を入れた状態でビルドされ、利用者はサーバー URL を入力せずに使えます。
+
+```powershell
+$env:SC_SERVER_URL = "https://scroll-comment.xxxx.workers.dev"; npm run package:win
+```
+
+**GitHub Actions で両方作る**：`v0.2.0` のようなタグを push すると、`.github/workflows/build-app.yml` が Windows 版と Mac 版の zip を作り、GitHub の Releases に**下書き（非公開）**として置きます。中身を確かめてから「Publish release」で公開してください。Actions 画面から手動で実行した場合は、Artifacts に保存されます。リポジトリの Variables に `SC_SERVER_URL` を登録しておくと、サーバー URL 入りでビルドされます。
+
+> **Mac の注意**：Apple の署名と公証をしていない（アドホック署名のみの）ため、初回起動時に警告が出ます。開き方はマニュアルの「セットアップ」に書いています。広く配布する場合は Apple Developer Program（年 $99）で署名と公証を行います。
+
+マニュアルだけを確かめたいときは `npm run docs` で `app/dist/docs-preview/` に HTML ができます。アイコン（`app/build/icon.png`）は `app/build/icon.svg` を編集してから `npx electron scripts/render-icon.js` で作り直します。
 
 ## 使い方（講師）
 
@@ -94,6 +114,30 @@ Mac 版は Mac 上で `npm run dist:mac` を実行します。または GitHub �
 5. 本番中は「一時停止」「画面のコメントを消す」が使えます。「テスト表示」はサンプルのコメントを流すだけで、サーバーには送りません
 
 オーバーレイはクリックを通すので、その下の PowerPoint や動画はそのまま操作できます。
+
+### Twitch のコメントも流す
+
+1. 設定画面の **Twitch のチャット**で「Twitch のコメントも流す」にチェックを入れ、チャンネル名（`twitch.tv/` のあとの部分。URL をそのまま貼っても可）を入れて保存します
+2. 「表示を開始」すると Twitch のチャットにつながり、「チャットにつながりました」と出ます
+
+- Twitch のコメントは、先頭に**紫のバッジ（吹き出しアイコン＋ユーザー名）**が付き、会場の投稿と見分けられます。ユーザー名を出さない設定にすると、アイコンだけのバッジになります
+- ログインは不要です（公開チャットを読み取り専用で読みます）
+- Nightbot などのボットと、`!` で始まるコマンドは流しません（設定で変えられます）
+- 人気チャンネルで画面が埋まらないよう、1 秒あたりの上限（初期値 5 件）を超えた分は捨てます
+- 会場のイベントを使わず Twitch だけを流すこともできます（イベント欄の「イベントを使わない」）
+- 他の人の配信のコメントを流すときは、配信者の了承を取ってください
+
+### OBS で配信する（Web カメラの映像などに重ねる）
+
+1. 設定画面の **OBS で配信する**で「OBS 用の画面を有効にする」にチェックが入っていることを確かめ、URL（初期値 `http://127.0.0.1:17345/`）をコピーします
+2. OBS の「ソース」→「＋」→「**ブラウザ**」を追加し、URL に貼り付け、幅 1920・高さ 1080（配信の解像度）にします
+3. このソースを Web カメラなどのソースより**上**に置きます
+4. アプリで「表示を開始」すると、OBS の画面にもコメントが流れます（背景は透明）
+
+- OBS の画面には、初期設定では QR コードを出しません（配信を見ている人には不要なため）。「OBS の画面にも QR コードを出す」で出せます
+- スクリーンに流す画面を 1 つも選ばずに、OBS だけに流すこともできます
+- OBS 用のページは、この PC の中（127.0.0.1）からだけ開けます。ポート番号は「詳細設定」で変えられます
+- アプリの窓を OBS の「ウィンドウキャプチャ」で取り込む方法は、透明な部分が正しく扱われないことがあるので、ブラウザソースを使ってください
 
 ## 使い方（受講者）
 
@@ -111,7 +155,7 @@ npm run dev
 ```
 
 ```powershell
-# アプリ（app/config.json の既定は http://localhost:8787）
+# アプリ（開発中はサーバー URL の既定が http://localhost:8787）
 cd app
 npm install
 npm start
@@ -119,11 +163,12 @@ npm start
 
 動作確認用のコマンド：
 
-- `npx electron . --selftest --event=<ID>`：メイン画面にオーバーレイを出してテスト表示し、画像（`app/selftest-*.png`）を書き出して終了
-- `npx electron . --selftest-control`：設定画面からイベント作成 → 表示開始 → 終了までを自動で操作して結果を出力
+- `npx electron . --selftest --event=<ID> [--twitch=<チャンネル>] [--hold=<ミリ秒>]`：メイン画面にオーバーレイを出してテスト表示し、画像（`app/selftest-*.png`）と状態を書き出して終了。`--hold` はテスト表示までの待ち時間で、その間に OBS 用のページを開いて確かめられます
+- `npx electron . --selftest-control`：設定画面を撮影し、イベント作成 → 表示開始 → 終了までを自動で操作して結果を出力
 
 ## 本番前に確かめておくこと
 
 - **PowerPoint のスライドショーの上に出るか**：オーバーレイは最前面の一番上の階層に置き、3 秒ごとに最前面へ戻しています。発表者ツールで 2 画面にしている場合や、動画を全画面再生している場合は、会場と同じ構成で一度確認してください
 - **会場のネットワーク**：講師 PC がインターネットにつながっている必要があります。受講者は会場 Wi-Fi でも携帯回線でも投稿できます
+- **OBS での見え方**：OBS のブラウザソースで、文字の大きさと流れる速さを配信の解像度で確認してください（設定はスクリーンと OBS で共通です）
 - **会場 Wi-Fi の IP 共有**：多人数が 1 つの IP を共有しても困らないよう、IP ごとの上限は緩め（10 秒に 600 件）にしています
