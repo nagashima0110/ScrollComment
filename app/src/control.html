@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'">
+  <title>ScrollComment</title>
+  <link rel="stylesheet" href="control.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>ScrollComment</h1>
+    <span id="conn" class="pill off">停止中</span>
+  </header>
+
+  <main>
+    <!-- 1. イベント -->
+    <section class="card">
+      <h2><span class="step">1</span>イベント</h2>
+
+      <div class="current" id="current" hidden>
+        <div>
+          <p class="muted small">現在のイベント</p>
+          <p class="event-name" id="current-name"></p>
+        </div>
+        <div class="id-box">
+          <p class="muted small">ID</p>
+          <p class="event-id" id="current-id"></p>
+        </div>
+      </div>
+      <p class="muted small url" id="post-url"></p>
+
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab active" data-tab="create" role="tab">新しく作る</button>
+        <button type="button" class="tab" data-tab="open" role="tab">ID で開く</button>
+      </div>
+
+      <form id="create-form" class="row" data-panel="create">
+        <input id="event-name" type="text" maxlength="40" placeholder="例：2026年度 情報リテラシー第3回" required>
+        <button type="submit" class="primary">作成</button>
+      </form>
+
+      <form id="open-form" class="row" data-panel="open" hidden>
+        <input id="event-id" type="text" inputmode="numeric" maxlength="6" pattern="\d{6}" placeholder="6桁の ID" required>
+        <button type="submit" class="primary">開く</button>
+      </form>
+
+      <p id="event-msg" class="msg" role="status"></p>
+    </section>
+
+    <!-- 2. 画面 -->
+    <section class="card">
+      <h2><span class="step">2</span>コメントを流す画面</h2>
+      <div id="displays" class="displays"></div>
+      <div class="row end">
+        <button type="button" id="identify" class="ghost">画面番号を表示</button>
+      </div>
+    </section>
+
+    <!-- 3. 見た目 -->
+    <section class="card">
+      <h2><span class="step">3</span>表示の設定</h2>
+
+      <p class="field-label">QR コードの位置</p>
+      <div class="corners" id="corners">
+        <button type="button" data-corner="top-left">左上</button>
+        <button type="button" data-corner="top-right">右上</button>
+        <button type="button" data-corner="bottom-left">左下</button>
+        <button type="button" data-corner="bottom-right">右下</button>
+      </div>
+
+      <label class="slider">
+        <span>QR コードの大きさ</span>
+        <input type="range" id="qrSize" min="100" max="400" step="10">
+        <output id="qrSize-out"></output>
+      </label>
+      <label class="slider">
+        <span>文字の大きさ</span>
+        <input type="range" id="fontSize" min="20" max="120" step="2">
+        <output id="fontSize-out"></output>
+      </label>
+      <label class="slider">
+        <span>横切る時間</span>
+        <input type="range" id="durationSec" min="3" max="15" step="0.5">
+        <output id="durationSec-out"></output>
+      </label>
+      <label class="slider">
+        <span>文字の不透明度</span>
+        <input type="range" id="opacity" min="0.3" max="1" step="0.05">
+        <output id="opacity-out"></output>
+      </label>
+    </section>
+
+    <!-- 4. 操作 -->
+    <section class="card">
+      <h2><span class="step">4</span>表示</h2>
+      <div class="row">
+        <button type="button" id="start" class="primary big">表示を開始</button>
+        <button type="button" id="stop" class="danger big" hidden>表示を終了</button>
+      </div>
+      <div class="row">
+        <button type="button" id="pause" class="ghost" disabled>一時停止</button>
+        <button type="button" id="clear" class="ghost" disabled>画面のコメントを消す</button>
+        <button type="button" id="test" class="ghost" disabled>テスト表示</button>
+      </div>
+      <p id="run-msg" class="msg" role="status"></p>
+      <p class="muted small" id="stats"></p>
+    </section>
+
+    <details class="card advanced">
+      <summary>詳細設定</summary>
+      <label class="field-label" for="serverUrl">サーバー URL</label>
+      <div class="row">
+        <input id="serverUrl" type="url" placeholder="https://scroll-comment.example.workers.dev">
+        <button type="button" id="save-server" class="ghost">保存</button>
+      </div>
+      <p class="muted small">Cloudflare に公開したサーバーのアドレスです。変えたあとはイベントを作り直してください。</p>
+    </details>
+  </main>
+
+  <script src="control.js"></script>
+</body>
+</html>

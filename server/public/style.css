@@ -1,0 +1,154 @@
+:root {
+  --bg: #f4f5f7;
+  --card: #ffffff;
+  --text: #1d1f23;
+  --muted: #6b7280;
+  --accent: #2563eb;
+  --accent-press: #1d4ed8;
+  --ok: #15803d;
+  --ng: #b91c1c;
+  --border: #d6d9de;
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+
+html, body { margin: 0; }
+
+body {
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif;
+  line-height: 1.6;
+  display: flex;
+  justify-content: center;
+  padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+}
+
+.card {
+  width: 100%;
+  max-width: 480px;
+  background: var(--card);
+  border-radius: 16px;
+  padding: 24px 20px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  align-self: flex-start;
+}
+
+.label {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+h1 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.event-id {
+  margin: 4px 0 24px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.input-wrap { position: relative; }
+
+input[type="text"] {
+  width: 100%;
+  font-size: 18px; /* 16px 未満だと iPhone で拡大される */
+  padding: 14px 64px 14px 14px;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  outline: none;
+}
+
+input[type="text"]:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18);
+}
+
+.count {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.colors {
+  border: 0;
+  padding: 0;
+  margin: 20px 0 0;
+}
+
+#colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.swatch {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  padding: 0;
+  cursor: pointer;
+}
+
+.swatch.selected {
+  border-color: var(--text);
+  box-shadow: 0 0 0 3px var(--card) inset;
+}
+
+button[type="submit"] {
+  margin-top: 24px;
+  width: 100%;
+  min-height: 52px;
+  font-size: 18px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--accent);
+  border: 0;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+button[type="submit"]:active { background: var(--accent-press); }
+
+button[type="submit"]:disabled {
+  background: #9db6ee;
+  cursor: default;
+}
+
+.status {
+  min-height: 1.6em;
+  margin: 12px 0 0;
+  font-size: 14px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.status.ok { color: var(--ok); }
+.status.ng { color: var(--ng); }
+
+.error {
+  margin: 0;
+  padding: 14px;
+  border-radius: 12px;
+  background: #fdecec;
+  color: var(--ng);
+}
+
+.join input[type="text"] {
+  padding-right: 14px;
+  letter-spacing: 0.2em;
+  text-align: center;
+}

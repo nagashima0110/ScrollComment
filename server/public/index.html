@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ScrollComment</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="card join">
+    <h1>コメントに参加する</h1>
+    <p class="event-id">スクリーンの QR コードを読み取るか、表示されている 6 桁の ID を入力してください。</p>
+    <form id="form">
+      <label for="id" class="label">イベント ID</label>
+      <input id="id" type="text" inputmode="numeric" pattern="\d{6}" maxlength="6" autocomplete="off" placeholder="123456" required>
+      <button type="submit">参加する</button>
+    </form>
+  </main>
+  <script>
+    document.getElementById("form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const id = document.getElementById("id").value.trim();
+      if (/^\d{6}$/.test(id)) location.href = "/e/" + id;
+    });
+  </script>
+</body>
+</html>
