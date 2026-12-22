@@ -40,6 +40,7 @@
     durationSec: 7,
     opacity: 1,
     twitchShowName: true,
+    xShowName: true,
     obsShowQr: false,
     allowFixed: true,
     fixedSec: 3,
@@ -130,17 +131,19 @@
     el.style.fontSize = `${settings.fontSize}px`;
     el.style.opacity = String(settings.opacity);
     const author = el.querySelector(".src-author");
-    if (author) author.hidden = !settings.twitchShowName;
+    if (author) author.hidden = !(el.classList.contains("from-x") ? settings.xShowName : settings.twitchShowName);
   }
 
   /**
    * 会場の投稿：色つきの文字だけ。
    * Twitch のコメント：先頭に紫のバッジ（吹き出しのアイコン＋ユーザー名）を付けて見分けられるようにする。
+   * X の投稿：先頭に黒いバッジ（X のマーク＋ユーザー名）を付ける。
    */
   function buildComment(c) {
     const el = document.createElement("div");
-    el.className = `comment from-${c.source === "twitch" ? "twitch" : "venue"}`;
-    if (c.source === "twitch") {
+    const source = c.source === "twitch" || c.source === "x" ? c.source : "venue";
+    el.className = `comment from-${source}`;
+    if (source !== "venue") {
       const tag = document.createElement("span");
       tag.className = "src-badge";
       const icon = document.createElement("span");

@@ -129,6 +129,7 @@
     opacity: (v) => `${Math.round(v * 100)}%`,
     twitchMaxPerSec: (v) => `${v}件`,
     fixedSec: (v) => `${Number(v).toFixed(1)}秒`,
+    xIntervalSec: (v) => `${v}秒`,
   };
 
   function renderAppearance() {
@@ -212,6 +213,85 @@
     settings = await sc.setSettings({ twitchIgnoreUsers: $("twitchIgnoreUsers").value.trim() });
   });
 
+  // ---------- X ----------
+
+  const X_STATUS = {
+    connecting: ["接続しています…", ""],
+    ok: ["取り込んでいます", "ok"],
+    "auth-error": ["Bearer Token が正しくありません", "ng"],
+    "no-credits": ["X API のクレジットが足りません。X の開発者ページで追加してください", "ng"],
+    forbidden: ["この Bearer Token では検索できません", "ng"],
+    "bad-query": ["ハッシュタグを確かめてください", "ng"],
+    "rate-limited": ["X の回数制限に達しました。しばらく待ってから再開します", "ng"],
+    error: ["X に接続できません。再試行します…", "ng"],
+    disconnected: ["停止しています", ""],
+  };
+
+  function renderX() {
+    for (const key of ["xEnabled", "xShowName", "xHideTags", "xSkipLinks"]) $(key).checked = settings[key];
+    $("xHashtags").value = settings.xHashtags;
+    $("xNgWords").value = settings.xNgWords;
+    $("xToken").value = "";
+    $("xToken").placeholder = settings.xHasToken ? "保存済み（入れ直すときだけ入力）" : "AAAA… で始まる長い文字列";
+    $("clear-x-token").hidden = !settings.xHasToken;
+    $("x-token-state").textContent = settings.xHasToken
+      ? "Bearer Token は保存済みです（この PC の中に暗号化して保存しています）"
+      : "";
+  }
+
+  function renderXStatus() {
+    const el = $("x-msg");
+    const cost = $("x-cost");
+    cost.textContent = "";
+    if (!settings.xEnabled) return setMsg(el, "");
+    if (!settings.xHashtags.trim()) return setMsg(el, "ハッシュタグを入力して保存してください", "ng");
+    if (!settings.xHasToken) return setMsg(el, "Bearer Token を入力して保存してください", "ng");
+    if (!status || !status.running || !status.x.enabled) {
+      return setMsg(el, `${settings.xHashtags}（表示を開始すると取り込みます）`);
+    }
+    const x = status.x;
+    const [text, kind] = X_STATUS[x.status] || ["", ""];
+    setMsg(el, `${x.hashtags}：${x.detail || text}`, kind);
+    cost.textContent = `今回読み取った投稿 ${x.reads.posts} 件${x.reads.users ? `・ユーザー ${x.reads.users} 件` : ""}（料金の目安 約 ${x.cost.toFixed(2)} ドル）`;
+  }
+
+  for (const key of ["xEnabled", "xShowName", "xHideTags", "xSkipLinks"]) {
+    $(key).addEventListener("change", async () => {
+      settings = await sc.setSettings({ [key]: $(key).checked });
+      renderXStatus();
+    });
+  }
+
+  async function saveXTags() {
+    settings = await sc.setSettings({ xHashtags: $("xHashtags").value.trim() });
+    renderXStatus();
+  }
+  $("save-x-tags").addEventListener("click", saveXTags);
+  $("xHashtags").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") saveXTags();
+  });
+
+  async function saveXToken() {
+    const token = $("xToken").value.trim();
+    if (!token) return;
+    settings = await sc.setXToken(token);
+    renderX();
+    renderXStatus();
+  }
+  $("save-x-token").addEventListener("click", saveXToken);
+  $("xToken").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") saveXToken();
+  });
+  $("clear-x-token").addEventListener("click", async () => {
+    settings = await sc.setXToken("");
+    renderX();
+    renderXStatus();
+  });
+
+  $("save-x-ng").addEventListener("click", async () => {
+    settings = await sc.setSettings({ xNgWords: $("xNgWords").value.trim() });
+  });
+
   // ---------- OBS ----------
 
   function renderObs() {
@@ -259,7 +339,7 @@
 
   function renderStatus() {
     if (!status) return;
-    const { running, paused, venue, twitch, received, displays } = status;
+    const { running, paused, venue, twitch, x, received, displays } = status;
     $("start").hidden = running;
     $("stop").hidden = !running;
     for (const id of ["pause", "clear", "test"]) $(id).disabled = !running;
@@ -268,13 +348,14 @@
     const pill = $("conn");
     const venueOk = !venue.enabled || venue.connected;
     const twitchOk = !twitch.enabled || twitch.status === "joined";
+    const xOk = !x.enabled || x.status === "ok";
     if (!running) {
       pill.className = "pill off";
       pill.textContent = "停止中";
     } else if (paused) {
       pill.className = "pill warn";
       pill.textContent = "一時停止中";
-    } else if (venueOk && twitchOk) {
+    } else if (venueOk && twitchOk && xOk) {
       pill.className = "pill on";
       pill.textContent = "受信中";
     } else {
@@ -286,12 +367,14 @@
       const parts = [];
       if (venue.enabled) parts.push(`会場 ${received.venue} 件`);
       if (twitch.enabled) parts.push(`Twitch ${received.twitch} 件`);
+      if (x.enabled) parts.push(`X ${received.x} 件`);
       $("stats").textContent = `受け取ったコメント: ${parts.join(" ／ ")} ／ 表示中の画面: ${displays}${status.obs.clients > 0 ? " ＋ OBS" : ""}`;
     } else {
       $("stats").textContent = "";
     }
     $("no-display").hidden = !(running && displays === 0);
     renderTwitchStatus();
+    renderXStatus();
     renderObsStatus();
   }
 
@@ -315,7 +398,7 @@
 
   $("event-clear").addEventListener("click", async () => {
     settings = await sc.clearEvent();
-    setMsg($("event-msg"), "イベントを外しました。Twitch のコメントだけを流せます");
+    setMsg($("event-msg"), "イベントを外しました。Twitch や X の投稿だけを流せます");
     renderEvent();
   });
 
@@ -339,6 +422,7 @@
     await renderDisplays();
     renderAppearance();
     renderTwitch();
+    renderX();
     renderObs();
     status = await sc.getStatus();
     renderStatus();

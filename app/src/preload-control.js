@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld("sc", {
   getSettings: () => ipcRenderer.invoke("settings:get"),
   version: () => ipcRenderer.invoke("app:version"),
   setSettings: (patch) => ipcRenderer.invoke("settings:set", patch),
+  setXToken: (token) => ipcRenderer.invoke("x:setToken", token),
   listDisplays: () => ipcRenderer.invoke("displays:list"),
   identifyDisplays: () => ipcRenderer.invoke("displays:identify"),
   createEvent: (name) => ipcRenderer.invoke("event:create", name),

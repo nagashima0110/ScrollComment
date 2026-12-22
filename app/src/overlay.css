@@ -65,6 +65,17 @@ html, body {
     url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='white' d='M5 3h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-5 4v-4H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3z'/><circle cx='8' cy='10' r='1.6' fill='%239146ff'/><circle cx='12' cy='10' r='1.6' fill='%239146ff'/><circle cx='16' cy='10' r='1.6' fill='%239146ff'/></svg>");
 }
 
+/* X の投稿：黒いバッジに X のマーク */
+.from-x .src-badge {
+  background: #000;
+}
+
+.from-x .src-icon {
+  width: 1.05em;
+  height: 1.05em;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='white' d='M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z'/></svg>");
+}
+
 /* ユーザー名を出さないときは、アイコンだけの丸いバッジにする */
 .src-badge:not(:has(.src-author:not([hidden]))) {
   padding: 0 0.3em;

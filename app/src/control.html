@@ -30,7 +30,7 @@
       </div>
       <p class="muted small url" id="post-url"></p>
       <div class="row end" id="event-clear-row" hidden>
-        <button type="button" id="event-clear" class="ghost small-btn">イベントを使わない（Twitch だけ流す）</button>
+        <button type="button" id="event-clear" class="ghost small-btn">イベントを使わない（Twitch・X だけ流す）</button>
       </div>
 
       <div class="tabs" role="tablist">
@@ -138,9 +138,55 @@
       <p class="muted small">Twitch のコメントは先頭に紫のバッジが付きます。ログインは不要で、公開チャットを読むだけです。</p>
     </section>
 
-    <!-- 5. OBS -->
+    <!-- 5. X -->
     <section class="card">
-      <h2><span class="step">5</span>OBS で配信する<span class="optional">任意</span></h2>
+      <h2><span class="step">5</span>X（旧 Twitter）のハッシュタグ<span class="optional">任意</span></h2>
+      <label class="check">
+        <input type="checkbox" id="xEnabled">
+        <span>ハッシュタグ付きの投稿も流す</span>
+      </label>
+      <label class="field-label" for="xHashtags">ハッシュタグ（複数のときは空白で区切る）</label>
+      <div class="row">
+        <input id="xHashtags" type="text" maxlength="100" placeholder="#デカゲー">
+        <button type="button" id="save-x-tags" class="ghost">保存</button>
+      </div>
+      <label class="field-label" for="xToken">Bearer Token（X の開発者ページで発行したもの）</label>
+      <div class="row">
+        <input id="xToken" type="password" autocomplete="off" spellcheck="false">
+        <button type="button" id="save-x-token" class="ghost">保存</button>
+        <button type="button" id="clear-x-token" class="ghost">消す</button>
+      </div>
+      <p id="x-token-state" class="muted small"></p>
+      <p id="x-msg" class="msg" role="status"></p>
+      <label class="check">
+        <input type="checkbox" id="xShowName">
+        <span>ユーザー名を表示する（読み取りの料金が上がります）</span>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="xHideTags">
+        <span>取り込んでいるハッシュタグ自体は表示しない</span>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="xSkipLinks">
+        <span>外部サイトへのリンクを含む投稿を流さない（写真・動画付きは流します）</span>
+      </label>
+      <label class="slider">
+        <span>確かめる間隔</span>
+        <input type="range" id="xIntervalSec" min="10" max="60" step="5">
+        <output id="xIntervalSec-out"></output>
+      </label>
+      <label class="field-label" for="xNgWords">流さない言葉（カンマ区切り。含む投稿は流しません）</label>
+      <div class="row">
+        <input id="xNgWords" type="text">
+        <button type="button" id="save-x-ng" class="ghost">保存</button>
+      </div>
+      <p id="x-cost" class="muted small"></p>
+      <p class="muted small">X の投稿は先頭に黒いバッジが付きます。X API の料金がかかります（投稿 1 件 約 0.005 ドル、ユーザー名も表示すると 1 件 約 0.015 ドル）。読み取るのは表示を開始している間だけです。投稿してから画面に出るまで 10〜30 秒ほどかかります。</p>
+    </section>
+
+    <!-- 6. OBS -->
+    <section class="card">
+      <h2><span class="step">6</span>OBS で配信する<span class="optional">任意</span></h2>
       <label class="check">
         <input type="checkbox" id="obsEnabled">
         <span>OBS 用の画面を有効にする</span>
@@ -157,9 +203,9 @@
       <p class="muted small">OBS の「ソース」→「＋」→「ブラウザ」で、この URL を貼り、幅 1920・高さ 1080 にします。Web カメラなどのソースより上に置くと、映像の上にコメントが流れます。</p>
     </section>
 
-    <!-- 6. 操作 -->
+    <!-- 7. 操作 -->
     <section class="card">
-      <h2><span class="step">6</span>表示</h2>
+      <h2><span class="step">7</span>表示</h2>
       <div class="row">
         <button type="button" id="start" class="primary big">表示を開始</button>
         <button type="button" id="stop" class="danger big" hidden>表示を終了</button>

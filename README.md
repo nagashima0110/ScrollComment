@@ -7,6 +7,7 @@
 - サーバー：Cloudflare Workers + Durable Objects（**無料枠**で動作）
 - 受講者：アプリのインストール不要。QR コードを読み取ってブラウザから投稿
 - **Twitch のチャット**も取り込んで一緒に流せます（先頭に紫のバッジが付きます）
+- **X（旧 Twitter）のハッシュタグ**付きの投稿も取り込めます（先頭に黒いバッジが付きます。X API の料金が別にかかります）
 - **OBS** のブラウザソースとして取り込み、Web カメラの映像などに重ねて配信できます
 
 ## しくみ
@@ -15,6 +16,7 @@
 [受講者のスマホ] ──投稿(HTTP)──▶ [Cloudflare Worker] ──▶ [Durable Object（イベントごとに1つ）]
                                                                 │ WebSocket
 [Twitch のチャット] ─────────── IRC（WebSocket）────────────┐  │
+[X の投稿] ──── recent search（講師PCから定期的に問い合わせ）──┤  │
                                                             ▼  ▼
                                                    [講師PCのアプリ（メインプロセス）]
                                                      │ IPC                 │ Server-Sent Events
@@ -22,12 +24,12 @@
                                      オーバーレイ窓（スクリーン）   OBS のブラウザソース（http://127.0.0.1:17345/）
 ```
 
-Twitch のコメントは講師 PC が直接受け取るので、Cloudflare の無料枠を使いません。
+Twitch と X の投稿は講師 PC が直接受け取るので、Cloudflare の無料枠を使いません。
 
 | フォルダ | 中身 |
 |---|---|
 | `server/` | Cloudflare Worker（API）、Durable Object `EventRoom`、投稿ページ（`server/public/`） |
-| `app/` | Electron アプリ。設定画面（`control.*`）、コメントを流す画面（`overlay.*`、オーバーレイ窓と OBS で共通）、受信（`sources/venue.js`・`sources/twitch.js`）、OBS 用サーバー（`obs-server.js`） |
+| `app/` | Electron アプリ。設定画面（`control.*`）、コメントを流す画面（`overlay.*`、オーバーレイ窓と OBS で共通）、受信（`sources/venue.js`・`sources/twitch.js`・`sources/x.js`）、OBS 用サーバー（`obs-server.js`） |
 
 ### API
 
@@ -127,6 +129,17 @@ $env:SC_SERVER_URL = "https://scroll-comment.xxxx.workers.dev"; npm run package:
 - 人気チャンネルで画面が埋まらないよう、1 秒あたりの上限（初期値 5 件）を超えた分は捨てます
 - 会場のイベントを使わず Twitch だけを流すこともできます（イベント欄の「イベントを使わない」）
 - 他の人の配信のコメントを流すときは、配信者の了承を取ってください
+
+### X（旧 Twitter）のハッシュタグも流す
+
+1. [X の開発者ページ](https://developer.x.com/)で開発者アカウントを作り、クレジットを購入して **Bearer Token** を発行します
+2. 設定画面の **X（旧 Twitter）のハッシュタグ**で、ハッシュタグと Bearer Token を入れて保存し、「ハッシュタグ付きの投稿も流す」にチェックを入れます
+3. 「表示を開始」すると、X の recent search を 15 秒ごと（設定で変更可）に問い合わせ、新しい投稿を流します
+
+- 料金は使った分だけ（投稿 1 件 約 0.005 ドル、ユーザー名も取ると約 0.015 ドル。2026 年 12 月時点）。`since_id` で続きだけを取るので、同じ投稿を二度読みません
+- リポストは流しません。写真・動画・引用元のリンクは消し、外部サイトへのリンクを含む投稿は流しません（設定で変更可）
+- Bearer Token は OS の仕組み（Windows: DPAPI、Mac: キーチェーン）で暗号化して保存し、設定画面には返しません
+- 開発中は環境変数 `SC_X_API_BASE`（接続先）と `SC_X_TOKEN`（トークン）で差し替えて試せます（`npm run selftest -- --x=タグ`）
 
 ### OBS で配信する（Web カメラの映像などに重ねる）
 

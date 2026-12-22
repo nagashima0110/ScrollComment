@@ -1,7 +1,7 @@
 {
   "name": "scroll-comment",
   "productName": "ScrollComment",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "会場のスクリーンに受講者のコメントを右から左へ流すオーバーレイアプリ",
   "main": "src/main.js",
   "private": true,
